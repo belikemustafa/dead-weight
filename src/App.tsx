@@ -92,8 +92,10 @@ export function App() {
   const touchP1 = useRef<PlayerInput>(emptyInput());
   const touchP2 = useRef<PlayerInput>(emptyInput());
   const remoteInputRef = useRef<PlayerInput>(emptyInput());
+  const peerInputDirtyRef = useRef(false);
   const lastSentMaskRef = useRef(-1);
   const lastInputHeartbeatRef = useRef(0);
+  const guestPredRef = useRef({ crouch: 0, jumpBoost: 0, jumpPrev: false });
 
   // Network snapshot interpolation refs (for online guest)
   const prevSnapRef = useRef<GameSnapshot | null>(null);
@@ -213,6 +215,7 @@ export function App() {
       },
       onPeerInput: (_slot, mask) => {
         remoteInputRef.current = decodeInput(mask);
+        peerInputDirtyRef.current = true;
       },
       onState: (snapshot) => {
         prevSnapRef.current = currSnapRef.current || snapshot;
@@ -311,6 +314,21 @@ export function App() {
       touchP1.current[action] = pressed;
     } else {
       touchP2.current[action] = pressed;
+    }
+    if (playModeRef.current === 'online' && !isHostRef.current && screenRef.current === 'playing') {
+      const kb = mySlotRef.current === 'p1' ? kbP1.current : kbP2.current;
+      const tc = mySlotRef.current === 'p1' ? touchP1.current : touchP2.current;
+      const mask = encodeInput({
+        left: kb.left || tc.left,
+        right: kb.right || tc.right,
+        jump: kb.jump || tc.jump,
+        crouch: kb.crouch || tc.crouch
+      });
+      if (mask !== lastSentMaskRef.current) {
+        lastSentMaskRef.current = mask;
+        lastInputHeartbeatRef.current = performance.now();
+        roomClientRef.current?.sendInputMask(mask);
+      }
     }
   }, []);
 
@@ -438,27 +456,50 @@ export function App() {
         engine.step(dt, in1, in2);
         snapToRender = engine.toSnapshot();
 
-        // Stream state snapshots at ~30Hz
-        if (now - lastSentStateAtRef.current >= 33) {
+        // Stream compact ~180B snapshots at 25Hz, or IMMEDIATELY on peer input!
+        const sinceLast = now - lastSentStateAtRef.current;
+        if (sinceLast >= 40 || (peerInputDirtyRef.current && sinceLast >= 16)) {
           lastSentStateAtRef.current = now;
-          roomClientRef.current?.send({ type: 'state', snapshot: snapToRender });
+          peerInputDirtyRef.current = false;
+          roomClientRef.current?.sendSnapshot(snapToRender);
         }
       } else {
-        // Online Guest: send compact input bitmask immediately on change + heartbeat
+        // Online Guest: send tiny 4-byte input bitmask immediately on change + heartbeat
         const localRaw =
           mySlotRef.current === 'p1'
             ? combine(kbP1.current, touchP1.current)
             : combine(kbP2.current, touchP2.current);
         const mask = encodeInput(localRaw);
-        if (mask !== lastSentMaskRef.current || now - lastInputHeartbeatRef.current > 110) {
+        if (mask !== lastSentMaskRef.current || now - lastInputHeartbeatRef.current > 160) {
           lastSentMaskRef.current = mask;
           lastInputHeartbeatRef.current = now;
-          roomClientRef.current?.send({ type: 'input', mask });
+          roomClientRef.current?.sendInputMask(mask);
         }
 
+        // Responsive local visual prediction for guest's own crouch/jump
+        const gp = guestPredRef.current;
+        const targetCrouch = localRaw.crouch ? 1 : 0;
+        gp.crouch += (targetCrouch - gp.crouch) * Math.min(1, dt * 16);
+        if (localRaw.jump && !gp.jumpPrev) {
+          gp.jumpBoost = 12;
+        }
+        gp.jumpPrev = localRaw.jump;
+        gp.jumpBoost *= Math.max(0, 1 - dt * 10);
+
         if (prevSnapRef.current && currSnapRef.current) {
-          const alpha = Math.min(1.15, (now - snapReceivedAtRef.current) / 36);
-          snapToRender = lerpSnapshot(prevSnapRef.current, currSnapRef.current, alpha);
+          const alpha = Math.min(1.12, (now - snapReceivedAtRef.current) / 42);
+          const interp = lerpSnapshot(prevSnapRef.current, currSnapRef.current, alpha);
+          const mine = mySlotRef.current === 'p1' ? interp.p1 : interp.p2;
+          // Blend instant local crouch/jump cue so controls feel snappy even on 80-120ms mobile networks
+          const blended = {
+            ...mine,
+            crouch: mine.crouch + (gp.crouch - mine.crouch) * 0.55,
+            y: mine.grounded ? mine.y - gp.jumpBoost : mine.y
+          };
+          snapToRender =
+            mySlotRef.current === 'p1'
+              ? { ...interp, p1: blended }
+              : { ...interp, p2: blended };
         } else {
           snapToRender = engine.toSnapshot();
         }

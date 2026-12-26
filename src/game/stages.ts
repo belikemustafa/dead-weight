@@ -14,7 +14,7 @@ export interface Hazard {
   y: number;
   w: number;
   h: number;
-  kind: 'pit' | 'manhole' | 'spikes' | 'tombstone' | 'stalactite' | 'buoy' | 'low_arch';
+  kind: 'pit' | 'manhole' | 'spikes' | 'tombstone' | 'stalactite' | 'buoy' | 'low_arch' | 'rock' | 'branch';
 }
 
 export interface PropItem {
@@ -70,7 +70,7 @@ export interface StageDef {
 
 export const STAGES: StageDef[] = [
   // =========================================================================
-  // STAGE 1: GLOOMSHIRE LANE (Victorian Village — cobblestone steps, manholes, onlookers)
+  // STAGE 1: GLOOMSHIRE LANE (Long 7,400px Victorian Village Obstacle Course!)
   // =========================================================================
   {
     id: 'gloomshire-lane',
@@ -78,75 +78,114 @@ export const STAGES: StageDef[] = [
     name: 'Gloomshire Lane',
     subtitle: 'Act I · Cobblestone Procession',
     biome: 'village',
-    description: 'Carry Lord Pendelton through the foggy Victorian streets past gasping townsfolk, open grates, and steep stone steps.',
-    tip: 'Walk in sync! When climbing or descending steps, the higher pallbearer should CROUCH (▼) to keep the coffin level.',
-    length: 3400,
+    description:
+      'A long twilight procession through Gloomshire! Leap over fallen boulders and open graves, duck beneath low crooked branches and stone arches, and keep Lord Pendelton balanced.',
+    tip: 'Jump TOGETHER over boulders & pits (▲), and hold DUCK (▼) together to slide beneath low arches and branches!',
+    length: 7500,
     startX: 160,
-    finishX: 3180,
-    gravity: 1180,
-    baseSpeed: 195,
+    finishX: 7220,
+    gravity: 1030,
+    baseSpeed: 210,
     segments: [
-      // Flat opening street
-      { x1: -200, y1: 420, x2: 520, y2: 420, kind: 'solid' },
-      // Gentle rise
-      { x1: 520, y1: 420, x2: 740, y2: 375, kind: 'solid' },
-      { x1: 740, y1: 375, x2: 960, y2: 375, kind: 'solid' },
-      // Open sewer ditch gap (960..1045)
-      { x1: 1045, y1: 375, x2: 1290, y2: 375, kind: 'solid' },
-      // Stepping down cobblestone terrace
-      { x1: 1290, y1: 375, x2: 1380, y2: 420, kind: 'solid' },
-      { x1: 1380, y1: 420, x2: 1640, y2: 420, kind: 'solid' },
-      // Hump bridge over alley
-      { x1: 1640, y1: 420, x2: 1840, y2: 350, kind: 'solid' },
-      { x1: 1840, y1: 350, x2: 2040, y2: 420, kind: 'solid' },
-      { x1: 2040, y1: 420, x2: 2220, y2: 420, kind: 'solid' },
-      // Second pit gap (2220..2315)
-      { x1: 2315, y1: 405, x2: 2560, y2: 405, kind: 'solid' },
-      // Final uphill steps to cemetery gate
-      { x1: 2560, y1: 405, x2: 2740, y2: 355, kind: 'solid' },
-      { x1: 2740, y1: 355, x2: 2900, y2: 390, kind: 'solid' },
-      { x1: 2900, y1: 390, x2: 3450, y2: 390, kind: 'solid' }
+      // Section 1: Opening lane with first boulder + gentle hill
+      { x1: -200, y1: 420, x2: 960, y2: 420, kind: 'solid' },
+      // Pit 1 (960..1055)
+      { x1: 1055, y1: 420, x2: 1620, y2: 420, kind: 'solid' },
+      // Cobblestone rise & plateau with low arch
+      { x1: 1620, y1: 420, x2: 1840, y2: 375, kind: 'solid' },
+      { x1: 1840, y1: 375, x2: 2420, y2: 375, kind: 'solid' },
+      // Pit 2 (2420..2520)
+      { x1: 2520, y1: 375, x2: 2940, y2: 375, kind: 'solid' },
+      // Downhill cobblestone steps into sunken alley
+      { x1: 2940, y1: 375, x2: 3120, y2: 430, kind: 'solid' },
+      { x1: 3120, y1: 430, x2: 3760, y2: 430, kind: 'solid' },
+      // Pit 3 (3760..3860)
+      { x1: 3860, y1: 430, x2: 4300, y2: 430, kind: 'solid' },
+      // Arched bridge over fog canal
+      { x1: 4300, y1: 430, x2: 4540, y2: 360, kind: 'solid' },
+      { x1: 4540, y1: 360, x2: 4820, y2: 360, kind: 'solid' },
+      { x1: 4820, y1: 360, x2: 5060, y2: 420, kind: 'solid' },
+      { x1: 5060, y1: 420, x2: 5420, y2: 420, kind: 'solid' },
+      // Pit 4 — spiked iron sewer (5420..5525)
+      { x1: 5525, y1: 410, x2: 6120, y2: 410, kind: 'solid' },
+      // Pit 5 — open cemetery trench (6120..6220)
+      { x1: 6220, y1: 410, x2: 6560, y2: 410, kind: 'solid' },
+      // Final climb to Cemetery Gate & Family Mausoleum
+      { x1: 6560, y1: 410, x2: 6780, y2: 370, kind: 'solid' },
+      { x1: 6780, y1: 370, x2: 7550, y2: 370, kind: 'solid' }
     ],
     hazards: [
-      { id: 'v-pit1', x: 960, y: 420, w: 85, h: 120, kind: 'manhole' },
-      { id: 'v-pit2', x: 2220, y: 435, w: 95, h: 120, kind: 'pit' },
-      { id: 'v-arch', x: 1475, y: 270, w: 72, h: 32, kind: 'low_arch' }
+      // Section 1: First boulder (jump!) + open manhole pit
+      { id: 'v-rock1', x: 540, y: 420, w: 50, h: 36, kind: 'rock' },
+      { id: 'v-pit1', x: 960, y: 420, w: 95, h: 120, kind: 'manhole' },
+      // Section 2: Low gnarled branch (duck!) + boulder
+      { id: 'v-branch1', x: 1320, y: 316, w: 125, h: 34, kind: 'branch' },
+      // Section 3: Plateau low stone archway (duck!) + boulder + open grave pit
+      { id: 'v-arch1', x: 1990, y: 271, w: 120, h: 34, kind: 'low_arch' },
+      { id: 'v-rock2', x: 2255, y: 375, w: 52, h: 38, kind: 'rock' },
+      { id: 'v-pit2', x: 2420, y: 375, w: 100, h: 120, kind: 'pit' },
+      // Section 4: Rock pair + low branch in sunken alley + pit 3
+      { id: 'v-rock3', x: 2740, y: 375, w: 48, h: 36, kind: 'rock' },
+      { id: 'v-rock4', x: 3320, y: 430, w: 56, h: 42, kind: 'rock' },
+      { id: 'v-branch2', x: 3530, y: 326, w: 125, h: 34, kind: 'branch' },
+      { id: 'v-pit3', x: 3760, y: 430, w: 100, h: 120, kind: 'manhole' },
+      // Section 5: Rock after pit + low arch on top of bridge!
+      { id: 'v-rock5', x: 4070, y: 430, w: 52, h: 38, kind: 'rock' },
+      { id: 'v-arch2', x: 4620, y: 256, w: 125, h: 34, kind: 'low_arch' },
+      // Section 6: Rock + spiked trench + double-obstacle gauntlet
+      { id: 'v-rock6', x: 5220, y: 420, w: 54, h: 40, kind: 'rock' },
+      { id: 'v-pit4', x: 5420, y: 422, w: 105, h: 80, kind: 'spikes' },
+      { id: 'v-branch3', x: 5720, y: 306, w: 135, h: 34, kind: 'branch' },
+      { id: 'v-rock7', x: 5975, y: 410, w: 54, h: 40, kind: 'rock' },
+      { id: 'v-pit5', x: 6120, y: 410, w: 100, h: 120, kind: 'pit' },
+      // Final stretch: low cemetery arch + last boulder
+      { id: 'v-arch3', x: 6365, y: 306, w: 120, h: 34, kind: 'low_arch' },
+      { id: 'v-rock8', x: 6940, y: 370, w: 50, h: 38, kind: 'rock' }
     ],
     props: [
       { x: 90, y: 420, kind: 'tower', scale: 1.0 },
-      { x: 240, y: 420, kind: 'villager_f' },
-      { x: 315, y: 420, kind: 'villager_m' },
-      { x: 430, y: 420, kind: 'sign_walk' },
-      { x: 510, y: 420, kind: 'lamp' },
-      { x: 660, y: 390, kind: 'house', scale: 0.95 },
-      { x: 830, y: 375, kind: 'villager_elder' },
-      { x: 910, y: 375, kind: 'sign_jump' },
-      { x: 1120, y: 375, kind: 'tree' },
-      { x: 1220, y: 375, kind: 'villager_f' },
-      { x: 1390, y: 420, kind: 'sign_crouch' },
-      { x: 1510, y: 420, kind: 'tower', scale: 1.1 },
-      { x: 1750, y: 378, kind: 'fence' },
-      { x: 1840, y: 350, kind: 'lamp' },
-      { x: 1990, y: 405, kind: 'villager_m' },
-      { x: 2150, y: 420, kind: 'sign_jump' },
-      { x: 2440, y: 405, kind: 'house', scale: 1.0 },
-      { x: 2510, y: 405, kind: 'villager_elder' },
-      { x: 2660, y: 375, kind: 'dead_tree' },
-      { x: 2820, y: 372, kind: 'lamp' },
-      { x: 2990, y: 390, kind: 'villager_f' },
-      { x: 3045, y: 390, kind: 'villager_m' },
-      { x: 3200, y: 390, kind: 'mausoleum', scale: 1.0 }
+      { x: 245, y: 420, kind: 'villager_f' },
+      { x: 325, y: 420, kind: 'villager_m' },
+      { x: 445, y: 420, kind: 'sign_jump' },
+      { x: 750, y: 420, kind: 'house', scale: 0.95 },
+      { x: 890, y: 420, kind: 'sign_jump' },
+      { x: 1180, y: 420, kind: 'tree' },
+      { x: 1250, y: 420, kind: 'sign_crouch' },
+      { x: 1520, y: 420, kind: 'villager_elder' },
+      { x: 1915, y: 375, kind: 'sign_crouch' },
+      { x: 2145, y: 375, kind: 'lamp' },
+      { x: 2630, y: 375, kind: 'house', scale: 1.0 },
+      { x: 2850, y: 375, kind: 'villager_f' },
+      { x: 3190, y: 430, kind: 'tower', scale: 1.05 },
+      { x: 3465, y: 430, kind: 'sign_crouch' },
+      { x: 3960, y: 430, kind: 'villager_m' },
+      { x: 4210, y: 430, kind: 'lamp' },
+      { x: 4480, y: 375, kind: 'fence' },
+      { x: 4565, y: 360, kind: 'sign_crouch' },
+      { x: 4950, y: 392, kind: 'dead_tree' },
+      { x: 5140, y: 420, kind: 'villager_elder' },
+      { x: 5355, y: 420, kind: 'sign_jump' },
+      { x: 5645, y: 410, kind: 'sign_crouch' },
+      { x: 5890, y: 410, kind: 'tower', scale: 1.0 },
+      { x: 6295, y: 410, kind: 'sign_crouch' },
+      { x: 6680, y: 388, kind: 'dead_tree' },
+      { x: 6840, y: 370, kind: 'lamp' },
+      { x: 7060, y: 370, kind: 'villager_f' },
+      { x: 7115, y: 370, kind: 'villager_m' },
+      { x: 7250, y: 370, kind: 'mausoleum', scale: 1.05 }
     ],
     checkpoints: [
       { x: 160, y: 420 },
-      { x: 1170, y: 375 },
-      { x: 2090, y: 420 },
-      { x: 2780, y: 365 }
+      { x: 1150, y: 420 },
+      { x: 2620, y: 375 },
+      { x: 3960, y: 430 },
+      { x: 5120, y: 420 },
+      { x: 6280, y: 410 }
     ]
   },
 
   // =========================================================================
-  // STAGE 2: FROSTPEAK PASS (Snowy Alpine Ski Slope — on skis, jumps over tombstones!)
+  // STAGE 2: FROSTPEAK PASS (Long 7,800px Alpine Ski Slope — boulders, jumps, low pine branches!)
   // =========================================================================
   {
     id: 'frostpeak-pass',
@@ -154,66 +193,89 @@ export const STAGES: StageDef[] = [
     name: 'Frostpeak Pass',
     subtitle: 'Act II · Alpine Ski Descent',
     biome: 'snow',
-    description: 'Strap on wooden skis and glide down the haunted mountain! Launch off snow ramps together and land level to keep Lord Pendelton inside.',
-    tip: 'Jump TOGETHER at the crest of each ramp! Hold Left (◀) to brake gently or Right (▶) to tuck faster.',
-    length: 4100,
+    description:
+      'Glide down the haunted mountain on wooden skis! Launch off ski ramps over frozen pits & angel statues, hop snow boulders, and tuck under low snow-laden pine boughs.',
+    tip: 'Jump TOGETHER off ramps & over rocks (▲), hold DUCK (▼) to tuck beneath low frozen branches, and hold ◀ to brake gently!',
+    length: 7900,
     startX: 160,
-    finishX: 3860,
+    finishX: 7600,
     usesSkis: true,
-    gravity: 1020,
+    gravity: 940,
     baseSpeed: 235,
-    autoGlideSpeed: 108,
+    autoGlideSpeed: 92,
     segments: [
-      { x1: -200, y1: 300, x2: 460, y2: 330, kind: 'ice' },
-      { x1: 460, y1: 330, x2: 820, y2: 420, kind: 'ice' },
-      // First ski ramp up!
-      { x1: 820, y1: 420, x2: 1020, y2: 365, kind: 'ramp' },
-      // Landing slope after first jump
-      { x1: 1130, y1: 425, x2: 1650, y2: 495, kind: 'ice' },
-      // Rolling mogul
-      { x1: 1650, y1: 495, x2: 1860, y2: 455, kind: 'ice' },
-      { x1: 1860, y1: 455, x2: 2140, y2: 530, kind: 'ice' },
-      // Second big jump ramp
-      { x1: 2140, y1: 530, x2: 2340, y2: 465, kind: 'ramp' },
-      // Landing slope 2
-      { x1: 2470, y1: 525, x2: 2920, y2: 590, kind: 'ice' },
-      // Steep drop & third ramp
-      { x1: 2920, y1: 590, x2: 3180, y2: 650, kind: 'ice' },
-      { x1: 3180, y1: 650, x2: 3360, y2: 595, kind: 'ramp' },
-      // Final snowy flat into Frozen Chapel
-      { x1: 3475, y1: 645, x2: 4200, y2: 645, kind: 'ice' }
+      { x1: -200, y1: 300, x2: 860, y2: 365, kind: 'ice' },
+      // Ramp 1
+      { x1: 860, y1: 365, x2: 1050, y2: 325, kind: 'ramp' },
+      // Gap 1 (1050..1155)
+      { x1: 1155, y1: 380, x2: 2040, y2: 445, kind: 'ice' },
+      // Ramp 2
+      { x1: 2040, y1: 445, x2: 2230, y2: 400, kind: 'ramp' },
+      // Gap 2 (2230..2340)
+      { x1: 2340, y1: 455, x2: 3260, y2: 520, kind: 'ice' },
+      // Flat glacier shelf with crouch branch + boulders
+      { x1: 3260, y1: 520, x2: 3920, y2: 520, kind: 'ice' },
+      // Crevasse Gap 3 (3920..4025)
+      { x1: 4025, y1: 520, x2: 4860, y2: 590, kind: 'ice' },
+      // Ramp 3
+      { x1: 4860, y1: 590, x2: 5050, y2: 540, kind: 'ramp' },
+      // Gap 4 (5050..5165)
+      { x1: 5165, y1: 595, x2: 6120, y2: 650, kind: 'ice' },
+      // Final Ski Ramp 4
+      { x1: 6120, y1: 650, x2: 6310, y2: 600, kind: 'ramp' },
+      // Gap 5 (6310..6420)
+      { x1: 6420, y1: 650, x2: 7950, y2: 650, kind: 'ice' }
     ],
     hazards: [
-      { id: 's-tomb1', x: 1045, y: 425, w: 60, h: 75, kind: 'tombstone' },
-      { id: 's-tomb2', x: 2375, y: 525, w: 68, h: 80, kind: 'tombstone' },
-      { id: 's-tomb3', x: 3390, y: 645, w: 65, h: 78, kind: 'tombstone' }
+      { id: 's-rock1', x: 560, y: 344, w: 50, h: 36, kind: 'rock' },
+      { id: 's-tomb1', x: 1072, y: 382, w: 58, h: 68, kind: 'tombstone' },
+      { id: 's-branch1', x: 1520, y: 306, w: 130, h: 34, kind: 'branch' },
+      { id: 's-rock2', x: 1810, y: 428, w: 52, h: 38, kind: 'rock' },
+      { id: 's-tomb2', x: 2255, y: 455, w: 60, h: 70, kind: 'tombstone' },
+      { id: 's-rock3', x: 2740, y: 484, w: 54, h: 40, kind: 'rock' },
+      { id: 's-branch2', x: 3460, y: 416, w: 140, h: 34, kind: 'branch' },
+      { id: 's-rock4', x: 3740, y: 520, w: 52, h: 38, kind: 'rock' },
+      { id: 's-pit3', x: 3920, y: 520, w: 105, h: 120, kind: 'pit' },
+      { id: 's-branch3', x: 4380, y: 446, w: 135, h: 34, kind: 'branch' },
+      { id: 's-tomb3', x: 5075, y: 598, w: 62, h: 72, kind: 'tombstone' },
+      { id: 's-rock5', x: 5560, y: 618, w: 54, h: 40, kind: 'rock' },
+      { id: 's-branch4', x: 5840, y: 530, w: 130, h: 34, kind: 'branch' },
+      { id: 's-tomb4', x: 6335, y: 652, w: 62, h: 72, kind: 'tombstone' },
+      { id: 's-rock6', x: 6780, y: 650, w: 54, h: 40, kind: 'rock' },
+      { id: 's-branch5', x: 7060, y: 546, w: 140, h: 34, kind: 'branch' }
     ],
     props: [
-      { x: 260, y: 315, kind: 'dead_tree' },
-      { x: 560, y: 355, kind: 'gravestone' },
-      { x: 780, y: 410, kind: 'sign_jump' },
-      { x: 1075, y: 435, kind: 'statue' },
-      { x: 1320, y: 450, kind: 'dead_tree' },
-      { x: 1520, y: 478, kind: 'fence' },
-      { x: 1790, y: 468, kind: 'gravestone' },
-      { x: 2110, y: 522, kind: 'sign_jump' },
-      { x: 2405, y: 535, kind: 'statue' },
-      { x: 2690, y: 556, kind: 'dead_tree' },
-      { x: 2960, y: 598, kind: 'lamp' },
-      { x: 3160, y: 645, kind: 'sign_jump' },
-      { x: 3420, y: 655, kind: 'dead_tree' },
-      { x: 3680, y: 645, kind: 'lamp' },
-      { x: 3885, y: 645, kind: 'mausoleum', scale: 1.05 }
+      { x: 260, y: 325, kind: 'dead_tree' },
+      { x: 800, y: 360, kind: 'sign_jump' },
+      { x: 1100, y: 392, kind: 'statue' },
+      { x: 1445, y: 402, kind: 'sign_crouch' },
+      { x: 1970, y: 440, kind: 'sign_jump' },
+      { x: 2285, y: 465, kind: 'statue' },
+      { x: 2960, y: 498, kind: 'dead_tree' },
+      { x: 3390, y: 520, kind: 'sign_crouch' },
+      { x: 3860, y: 520, kind: 'sign_jump' },
+      { x: 4310, y: 544, kind: 'sign_crouch' },
+      { x: 4800, y: 586, kind: 'sign_jump' },
+      { x: 5105, y: 608, kind: 'statue' },
+      { x: 5770, y: 630, kind: 'sign_crouch' },
+      { x: 6060, y: 646, kind: 'sign_jump' },
+      { x: 6990, y: 650, kind: 'sign_crouch' },
+      { x: 7380, y: 650, kind: 'lamp' },
+      { x: 7630, y: 650, kind: 'mausoleum', scale: 1.05 }
     ],
     checkpoints: [
-      { x: 160, y: 310 },
-      { x: 1360, y: 456 },
-      { x: 2640, y: 550 }
+      { x: 160, y: 315 },
+      { x: 1320, y: 392 },
+      { x: 2540, y: 468 },
+      { x: 3320, y: 520 },
+      { x: 4160, y: 530 },
+      { x: 5340, y: 605 },
+      { x: 6560, y: 650 }
     ]
   },
 
   // =========================================================================
-  // STAGE 3: BLACKWATER CROSSING (Stormy Sea Steamboat — pitching waves & mid-air catches!)
+  // STAGE 3: BLACKWATER CROSSING (Long 6,600px Stormy Steamboat Voyage!)
   // =========================================================================
   {
     id: 'blackwater-crossing',
@@ -221,37 +283,43 @@ export const STAGES: StageDef[] = [
     name: 'Blackwater Crossing',
     subtitle: 'Act III · Stormy Steamboat',
     biome: 'sea',
-    description: 'Balance the casket aboard a pitching steamboat riding colossal twilight swells! Counter-tilt the waves and catch Lord Pendelton when swells toss him skyward.',
-    tip: 'When the bow pitches UP, the front carrier should CROUCH (▼). If the corpse pops into the air, position the coffin underneath to CATCH him!',
-    length: 3500,
+    description:
+      'Sail a pitching Victorian steamboat across a long stormy crossing! Duck under low swinging sea-lanterns & ship booms, ride giant swells, and catch Lord Pendelton mid-air.',
+    tip: 'When a wave tilts the boat, the higher pallbearer should DUCK (▼). Duck TOGETHER under low hanging sea lanterns!',
+    length: 6700,
     startX: 180,
-    finishX: 3280,
+    finishX: 6420,
     isBoat: true,
     waterLevel: 440,
-    gravity: 1080,
-    baseSpeed: 185,
-    segments: [
-      // Virtual harbor dock at the end
-      { x1: 3150, y1: 390, x2: 3650, y2: 390, kind: 'solid' }
-    ],
+    gravity: 980,
+    baseSpeed: 195,
+    segments: [{ x1: 6260, y1: 390, x2: 6850, y2: 390, kind: 'solid' }],
     hazards: [
-      { id: 'b-buoy1', x: 960, y: 315, w: 54, h: 36, kind: 'buoy' },
-      { id: 'b-buoy2', x: 1680, y: 305, w: 58, h: 36, kind: 'buoy' },
-      { id: 'b-buoy3', x: 2440, y: 310, w: 56, h: 36, kind: 'buoy' }
+      { id: 'b-buoy1', x: 960, y: 300, w: 68, h: 36, kind: 'buoy' },
+      { id: 'b-buoy2', x: 1760, y: 296, w: 72, h: 36, kind: 'buoy' },
+      { id: 'b-buoy3', x: 2620, y: 300, w: 72, h: 36, kind: 'buoy' },
+      { id: 'b-buoy4', x: 3500, y: 294, w: 76, h: 36, kind: 'buoy' },
+      { id: 'b-buoy5', x: 4380, y: 298, w: 76, h: 36, kind: 'buoy' },
+      { id: 'b-buoy6', x: 5280, y: 295, w: 76, h: 36, kind: 'buoy' },
+      { id: 'b-buoy7', x: 5920, y: 300, w: 72, h: 36, kind: 'buoy' }
     ],
     props: [
-      { x: 3250, y: 390, kind: 'lamp' },
-      { x: 3320, y: 390, kind: 'mausoleum', scale: 1.0 }
+      { x: 6340, y: 390, kind: 'lamp' },
+      { x: 6470, y: 390, kind: 'mausoleum', scale: 1.05 }
     ],
     checkpoints: [
       { x: 180, y: 390 },
-      { x: 1220, y: 390 },
-      { x: 2220, y: 390 }
+      { x: 1360, y: 390 },
+      { x: 2220, y: 390 },
+      { x: 3120, y: 390 },
+      { x: 4020, y: 390 },
+      { x: 4920, y: 390 },
+      { x: 5640, y: 390 }
     ]
   },
 
   // =========================================================================
-  // STAGE 4: THE FLOODED CRYPT (Underground Cavern — wading water, mossy brick steps, low rocks!)
+  // STAGE 4: THE FLOODED CRYPT (Long 7,600px Subterranean Obstacle Course!)
   // =========================================================================
   {
     id: 'flooded-crypt',
@@ -259,60 +327,94 @@ export const STAGES: StageDef[] = [
     name: 'The Flooded Crypt',
     subtitle: 'Act IV · Subterranean Vault',
     biome: 'crypt',
-    description: 'Wade through waist-deep cavern waters, duck beneath hanging stalactites, and vault over spiked iron gates to reach the Final Mausoleum.',
-    tip: 'Water slows your footsteps! Crouch TOGETHER under low stone arches and leap in unison over iron fence traps.',
-    length: 3600,
+    description:
+      'A sprawling subterranean catacomb! Wade through flooded channels, crouch together beneath jagged stalactite ceilings, hop cavern boulders, and leap spiked wrought-iron pits.',
+    tip: 'Crouch TOGETHER (▼) under jagged stalactites and leap TOGETHER (▲) over boulders & iron fence pits!',
+    length: 7700,
     startX: 160,
-    finishX: 3360,
+    finishX: 7400,
     waterLevel: 438,
-    gravity: 1180,
-    baseSpeed: 192,
+    gravity: 1030,
+    baseSpeed: 205,
     segments: [
-      // Shallow flooded entrance
-      { x1: -200, y1: 458, x2: 640, y2: 458, kind: 'water_floor' },
-      // Climb onto brick walkway
-      { x1: 640, y1: 458, x2: 760, y2: 400, kind: 'solid' },
-      { x1: 760, y1: 400, x2: 1140, y2: 400, kind: 'solid' },
-      // Spiked wrought-iron gap (1140..1235)
-      { x1: 1235, y1: 400, x2: 1520, y2: 400, kind: 'solid' },
-      // Drop back into flooded tunnel
-      { x1: 1520, y1: 400, x2: 1640, y2: 462, kind: 'water_floor' },
-      { x1: 1640, y1: 462, x2: 2140, y2: 462, kind: 'water_floor' },
-      // High mossy stone terrace
-      { x1: 2140, y1: 462, x2: 2280, y2: 390, kind: 'solid' },
-      { x1: 2280, y1: 390, x2: 2540, y2: 390, kind: 'solid' },
-      // Second iron spikes gap (2540..2640)
-      { x1: 2640, y1: 390, x2: 2880, y2: 390, kind: 'solid' },
-      // Final descent & rise into the Mausoleum
-      { x1: 2880, y1: 390, x2: 3020, y2: 430, kind: 'solid' },
-      { x1: 3020, y1: 430, x2: 3680, y2: 405, kind: 'solid' }
+      // Flooded entry channel
+      { x1: -200, y1: 458, x2: 1120, y2: 458, kind: 'water_floor' },
+      // Climb onto brick terrace 1
+      { x1: 1120, y1: 458, x2: 1280, y2: 400, kind: 'solid' },
+      { x1: 1280, y1: 400, x2: 1920, y2: 400, kind: 'solid' },
+      // Spiked iron pit 1 (1920..2020)
+      { x1: 2020, y1: 400, x2: 2640, y2: 400, kind: 'solid' },
+      // Drop into flooded tunnel 2
+      { x1: 2640, y1: 400, x2: 2800, y2: 462, kind: 'water_floor' },
+      { x1: 2800, y1: 462, x2: 3760, y2: 462, kind: 'water_floor' },
+      // Rise onto high mossy catwalk
+      { x1: 3760, y1: 462, x2: 3940, y2: 390, kind: 'solid' },
+      { x1: 3940, y1: 390, x2: 4560, y2: 390, kind: 'solid' },
+      // Spiked iron pit 2 (4560..4665)
+      { x1: 4665, y1: 390, x2: 5260, y2: 390, kind: 'solid' },
+      // Flooded basin 3
+      { x1: 5260, y1: 390, x2: 5420, y2: 458, kind: 'water_floor' },
+      { x1: 5420, y1: 458, x2: 6160, y2: 458, kind: 'water_floor' },
+      // Climb to final sanctuary
+      { x1: 6160, y1: 458, x2: 6320, y2: 400, kind: 'solid' },
+      { x1: 6320, y1: 400, x2: 6680, y2: 400, kind: 'solid' },
+      // Spiked pit 3 (6680..6780)
+      { x1: 6780, y1: 400, x2: 7750, y2: 400, kind: 'solid' }
     ],
     hazards: [
-      { id: 'c-stal1', x: 430, y: 312, w: 96, h: 36, kind: 'stalactite' },
-      { id: 'c-spikes1', x: 1140, y: 416, w: 95, h: 70, kind: 'spikes' },
-      { id: 'c-stal2', x: 1840, y: 318, w: 120, h: 36, kind: 'stalactite' },
-      { id: 'c-spikes2', x: 2540, y: 408, w: 100, h: 70, kind: 'spikes' }
+      // Section 1: Stalactite + mossy rock in water
+      { id: 'c-stal1', x: 520, y: 354, w: 130, h: 34, kind: 'stalactite' },
+      { id: 'c-rock1', x: 860, y: 458, w: 50, h: 36, kind: 'rock' },
+      // Section 2: Brick terrace boulders + stalactite + spiked pit
+      { id: 'c-rock2', x: 1480, y: 400, w: 52, h: 38, kind: 'rock' },
+      { id: 'c-stal2', x: 1690, y: 296, w: 120, h: 34, kind: 'stalactite' },
+      { id: 'c-spikes1', x: 1920, y: 414, w: 100, h: 70, kind: 'spikes' },
+      // Section 3: Post-pit boulder + flooded low ceiling gauntlet
+      { id: 'c-rock3', x: 2320, y: 400, w: 54, h: 40, kind: 'rock' },
+      { id: 'c-stal3', x: 3040, y: 358, w: 145, h: 34, kind: 'stalactite' },
+      { id: 'c-rock4', x: 3360, y: 462, w: 50, h: 36, kind: 'rock' },
+      { id: 'c-stal4', x: 3540, y: 358, w: 125, h: 34, kind: 'stalactite' },
+      // Section 4: Catwalk boulder + stalactite + spiked pit 2
+      { id: 'c-rock5', x: 4140, y: 390, w: 54, h: 40, kind: 'rock' },
+      { id: 'c-stal5', x: 4330, y: 286, w: 125, h: 34, kind: 'stalactite' },
+      { id: 'c-spikes2', x: 4560, y: 404, w: 105, h: 70, kind: 'spikes' },
+      // Section 5: Boulder + basin stalactites + final spiked pit
+      { id: 'c-rock6', x: 4940, y: 390, w: 54, h: 40, kind: 'rock' },
+      { id: 'c-stal6', x: 5620, y: 354, w: 140, h: 34, kind: 'stalactite' },
+      { id: 'c-rock7', x: 5940, y: 458, w: 52, h: 38, kind: 'rock' },
+      { id: 'c-stal7', x: 6430, y: 296, w: 125, h: 34, kind: 'stalactite' },
+      { id: 'c-spikes3', x: 6680, y: 414, w: 100, h: 70, kind: 'spikes' },
+      { id: 'c-rock8', x: 7060, y: 400, w: 52, h: 38, kind: 'rock' }
     ],
     props: [
       { x: 140, y: 458, kind: 'crypt_pillar' },
-      { x: 350, y: 458, kind: 'sign_crouch' },
-      { x: 600, y: 458, kind: 'lamp' },
-      { x: 860, y: 400, kind: 'crypt_pillar' },
-      { x: 1080, y: 400, kind: 'sign_jump' },
-      { x: 1380, y: 400, kind: 'lamp' },
-      { x: 1740, y: 462, kind: 'sign_crouch' },
-      { x: 2050, y: 462, kind: 'crypt_pillar' },
-      { x: 2340, y: 390, kind: 'lamp' },
-      { x: 2480, y: 390, kind: 'sign_jump' },
-      { x: 2770, y: 390, kind: 'crypt_pillar' },
-      { x: 3140, y: 422, kind: 'lamp' },
-      { x: 3380, y: 410, kind: 'mausoleum', scale: 1.15 }
+      { x: 450, y: 458, kind: 'sign_crouch' },
+      { x: 1040, y: 458, kind: 'lamp' },
+      { x: 1380, y: 400, kind: 'crypt_pillar' },
+      { x: 1625, y: 400, kind: 'sign_crouch' },
+      { x: 1860, y: 400, kind: 'sign_jump' },
+      { x: 2180, y: 400, kind: 'lamp' },
+      { x: 2965, y: 462, kind: 'sign_crouch' },
+      { x: 3260, y: 462, kind: 'crypt_pillar' },
+      { x: 3990, y: 390, kind: 'lamp' },
+      { x: 4265, y: 390, kind: 'sign_crouch' },
+      { x: 4500, y: 390, kind: 'sign_jump' },
+      { x: 4820, y: 390, kind: 'crypt_pillar' },
+      { x: 5545, y: 458, kind: 'sign_crouch' },
+      { x: 6080, y: 458, kind: 'lamp' },
+      { x: 6365, y: 400, kind: 'sign_crouch' },
+      { x: 6620, y: 400, kind: 'sign_jump' },
+      { x: 6930, y: 400, kind: 'lamp' },
+      { x: 7430, y: 400, kind: 'mausoleum', scale: 1.15 }
     ],
     checkpoints: [
       { x: 160, y: 458 },
-      { x: 960, y: 400 },
-      { x: 1700, y: 462 },
-      { x: 2720, y: 390 }
+      { x: 1340, y: 400 },
+      { x: 2140, y: 400 },
+      { x: 3240, y: 462 },
+      { x: 4020, y: 390 },
+      { x: 4820, y: 390 },
+      { x: 6260, y: 412 }
     ]
   }
 ];
@@ -341,17 +443,17 @@ export function sampleTerrainY(stage: StageDef, x: number): { y: number; slope: 
  */
 export function sampleWave(x: number, time: number): { y: number; slope: number } {
   const base = 448;
-  const k1 = 0.0095;
-  const w1 = 2.05;
-  const a1 = 44;
+  const k1 = 0.0085;
+  const w1 = 1.75;
+  const a1 = 36;
 
-  const k2 = 0.021;
-  const w2 = -1.35;
-  const a2 = 18;
+  const k2 = 0.019;
+  const w2 = -1.15;
+  const a2 = 14;
 
-  const k3 = 0.0045;
-  const w3 = 0.9;
-  const a3 = 22;
+  const k3 = 0.0042;
+  const w3 = 0.75;
+  const a3 = 18;
 
   const y =
     base +

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decodeInput, encodeInput, generateRoomCode, parseValidRoomCode } from '../../shared/protocol';
+import {
+  decodeInput,
+  encodeInput,
+  generateRoomCode,
+  packSnapshot,
+  parseValidRoomCode,
+  unpackSnapshot
+} from '../../shared/protocol';
 import { COFFIN_LENGTH, DeadWeightEngine } from './engine';
 import { STAGES, sampleTerrainY, sampleWave } from './stages';
 
@@ -20,6 +27,21 @@ describe('protocol utilities', () => {
     }
     expect(parseValidRoomCode('1O0I')).toBeNull();
     expect(parseValidRoomCode('AB')).toBeNull();
+  });
+
+  it('packs and unpacks compact snapshots under 320 bytes', () => {
+    const engine = new DeadWeightEngine(0);
+    engine.step(1 / 60, { left: false, right: true, jump: false, crouch: false }, { left: false, right: true, jump: false, crouch: false });
+    const snap = engine.toSnapshot();
+    const wire = packSnapshot(snap);
+    expect(wire.startsWith('S:')).toBe(true);
+    expect(wire.length).toBeLessThan(320);
+
+    const decoded = unpackSnapshot(wire);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.stageIndex).toBe(0);
+    expect(decoded?.corpse.nodes).toHaveLength(6);
+    expect(Math.abs((decoded?.coffin.x ?? 0) - snap.coffin.x)).toBeLessThan(0.2);
   });
 });
 
@@ -45,17 +67,20 @@ describe('DeadWeightEngine physics', () => {
     const idle = { left: false, right: false, jump: false, crouch: false };
     const duck = { left: false, right: false, jump: false, crouch: true };
 
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 65; i++) {
       engine.step(1 / 60, idle, duck);
     }
 
-    expect(engine.coffin.angle).toBeGreaterThan(0.15);
-    expect(engine.corpse.slidePos).toBeGreaterThan(0.05);
+    expect(engine.coffin.angle).toBeGreaterThan(0.18);
+    expect(engine.corpse.slidePos).toBeGreaterThan(0.02);
   });
 
-  it('runs all 4 stages cleanly without NaN values', () => {
+  it('has long multi-obstacle courses across all 4 stages with rocks, pits, and crouch overhangs', () => {
     const walk = { left: false, right: true, jump: false, crouch: false };
     for (let idx = 0; idx < STAGES.length; idx++) {
+      const stage = STAGES[idx];
+      expect(stage.length).toBeGreaterThanOrEqual(6500);
+      expect(stage.checkpoints.length).toBeGreaterThanOrEqual(6);
       const engine = new DeadWeightEngine(idx);
       for (let i = 0; i < 60; i++) {
         engine.step(1 / 60, walk, walk);
@@ -65,6 +90,9 @@ describe('DeadWeightEngine physics', () => {
       expect(Number.isFinite(snap.coffin.y)).toBe(true);
       expect(snap.corpse.nodes).toHaveLength(6);
     }
+    expect(STAGES[0].hazards.some((h) => h.kind === 'rock')).toBe(true);
+    expect(STAGES[0].hazards.some((h) => h.kind === 'branch' || h.kind === 'low_arch')).toBe(true);
+    expect(STAGES[0].hazards.some((h) => h.kind === 'pit' || h.kind === 'manhole')).toBe(true);
   });
 
   it('samples terrain and ocean waves reliably', () => {

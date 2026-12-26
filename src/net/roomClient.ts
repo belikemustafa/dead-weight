@@ -1,9 +1,11 @@
-import type {
-  ClientMessage,
-  GameSnapshot,
-  PlayerSlot,
-  RoomLobbyState,
-  ServerMessage
+import {
+  packSnapshot,
+  unpackSnapshot,
+  type ClientMessage,
+  type GameSnapshot,
+  type PlayerSlot,
+  type RoomLobbyState,
+  type ServerMessage
 } from '../../shared/protocol';
 
 export interface RoomClientHandlers {
@@ -79,9 +81,36 @@ export class RoomClient {
     };
 
     ws.onmessage = (ev) => {
+      const raw = String(ev.data);
+
+      // Fast-path compact frames (zero JSON parse!)
+      const first = raw.charCodeAt(0);
+      if (first === 81 && raw.charCodeAt(1) === 58) {
+        // 'Q:<ts>' pong
+        const sent = Number(raw.slice(2));
+        if (Number.isFinite(sent)) {
+          this.handlers.onLatency(Math.max(1, Math.round(performance.now() - sent)));
+        }
+        return;
+      }
+      if (first === 83 && raw.charCodeAt(1) === 58) {
+        // 'S:...' compact state snapshot
+        const snap = unpackSnapshot(raw);
+        if (snap) this.handlers.onState(snap);
+        return;
+      }
+      if (first === 73 && raw.charCodeAt(1) === 58) {
+        // 'I:<slot>:<mask>' peer input
+        const parts = raw.split(':');
+        if (parts.length === 3) {
+          this.handlers.onPeerInput(parts[1] as PlayerSlot, Number(parts[2]) & 15);
+        }
+        return;
+      }
+
       let msg: ServerMessage;
       try {
-        msg = JSON.parse(String(ev.data)) as ServerMessage;
+        msg = JSON.parse(raw) as ServerMessage;
       } catch {
         return;
       }
@@ -134,7 +163,7 @@ export class RoomClient {
       this.handlers.onConnectionChange('reconnecting');
       this.reconnectTimer = window.setTimeout(() => {
         if (!this.closedByUser) this.openSocket(true);
-      }, 1400);
+      }, 1200);
     };
 
     ws.onerror = () => {
@@ -144,9 +173,13 @@ export class RoomClient {
 
   private startPing(): void {
     this.stopPing();
-    this.pingTimer = window.setInterval(() => {
-      this.send({ type: 'ping', ts: performance.now() });
-    }, 3500);
+    const doPing = () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 1024) {
+        this.ws.send(`P:${Math.round(performance.now())}`);
+      }
+    };
+    doPing();
+    this.pingTimer = window.setInterval(doPing, 2500);
   }
 
   private stopPing(): void {
@@ -154,6 +187,20 @@ export class RoomClient {
       window.clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
+  }
+
+  /** Fast-path compact state streaming with backpressure guard (prevents mobile bufferbloat!). */
+  sendSnapshot(snapshot: GameSnapshot): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    // Drop frame if socket buffer already has queued data -> prevents latency spiral!
+    if (this.ws.bufferedAmount > 1536) return;
+    this.ws.send(packSnapshot(snapshot));
+  }
+
+  /** Fast-path compact 4-byte input packet ("I:15"). */
+  sendInputMask(mask: number): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(`I:${mask & 15}`);
   }
 
   send(msg: ClientMessage): void {

@@ -3,8 +3,8 @@ import { STAGES, sampleTerrainY, sampleWave, type StageDef } from './stages';
 
 export const COFFIN_LENGTH = 148;
 export const SHOULDER_STAND = 74;
-export const SHOULDER_CROUCH = 46;
-export const MAX_SAFE_ANGLE = 0.56; // ~32 deg
+export const SHOULDER_CROUCH = 42;
+export const MAX_SAFE_ANGLE = 0.66; // ~38 deg (forgiving, fun, readable)
 
 const DROP_EPITAPHS = [
   'A Grave Mistake!',
@@ -23,6 +23,7 @@ export interface PallbearerState {
   crouch: number; // 0 = standing, 1 = full crouch
   grounded: boolean;
   coyoteTimer: number;
+  jumpBufferTimer: number;
   jumpHeldPrev: boolean;
   stride: number;
   facing: number;
@@ -85,7 +86,6 @@ export class DeadWeightEngine {
     vy: 0,
     angle: 0,
     angVel: 0,
-    // 6 nodes: 0=head, 1=chest, 2=pelvis, 3=feet, 4=leftHand, 5=rightHand
     nodes: [] as VerletNode[]
   };
 
@@ -110,6 +110,7 @@ export class DeadWeightEngine {
       crouch: 0,
       grounded: true,
       coyoteTimer: 0,
+      jumpBufferTimer: 0,
       jumpHeldPrev: false,
       stride: 0,
       facing: 1,
@@ -149,7 +150,7 @@ export class DeadWeightEngine {
       this.boatX = cp.x;
       const w = sampleWave(this.boatX, this.t);
       this.boatY = w.y - 12;
-      this.boatAngle = Math.atan(w.slope) * 0.55;
+      this.boatAngle = Math.atan(w.slope) * 0.48;
       this.boatVelX = 0;
       const deckY = this.boatY - 22;
       this.p1 = { ...this.createBlankPlayer(), x: this.boatX - COFFIN_LENGTH * 0.5, y: deckY };
@@ -165,8 +166,8 @@ export class DeadWeightEngine {
 
     this.updateCoffinTransform(1 / 60, true);
     this.resetCorpseInsideCoffin();
-    this.cameraX = this.coffin.x - 360;
-    this.cameraY = this.coffin.y - 240;
+    this.cameraX = this.coffin.x - 350;
+    this.cameraY = this.coffin.y - 245;
   }
 
   private resetCorpseInsideCoffin(): void {
@@ -174,7 +175,7 @@ export class DeadWeightEngine {
     this.corpse.slidePos = 0;
     this.corpse.slideVel = 0;
     this.corpse.airGrace = 0;
-    this.corpse.popCooldown = 0.6;
+    this.corpse.popCooldown = 0.7;
     this.corpse.x = this.coffin.x;
     this.corpse.y = this.coffin.y - 14;
     this.corpse.vx = 0;
@@ -225,33 +226,33 @@ export class DeadWeightEngine {
       this.stepGroundPlayer(this.p1, in1, clampedDt);
       this.stepGroundPlayer(this.p2, in2, clampedDt);
       this.enforceCoffinLink(clampedDt);
-      this.resolveGroundContacts(this.p1);
-      this.resolveGroundContacts(this.p2);
+      this.resolveGroundContacts(this.p1, this.p2);
+      this.resolveGroundContacts(this.p2, this.p1);
     }
 
     // 2. Update coffin geometry & angular / vertical accelerations
     this.updateCoffinTransform(clampedDt, false);
 
-    // 3. Check overhead hazards (low arches & stalactites)
+    // 3. Check overhead hazards (low arches, gnarled branches, & stalactites)
     this.checkOverheadHazards();
 
     // 4. Update corpse sliding / launch / mid-air catch / drop!
     this.updateCorpse(clampedDt);
 
-    // 5. Update panic expressions & hat bounce
+    // 5. Update panic expressions & creak warning
     const tiltAbs = Math.abs(this.coffin.angle);
     const danger = Math.min(
       1,
       Math.max(
-        (tiltAbs - 0.18) / 0.36,
-        Math.abs(this.corpse.slidePos) * 0.9,
+        (tiltAbs - 0.24) / 0.38,
+        Math.max(0, Math.abs(this.corpse.slidePos) - 0.25) * 1.15,
         this.corpse.inCoffin ? 0 : 1
       )
     );
     this.p1.panic += (danger - this.p1.panic) * Math.min(1, clampedDt * 8);
     this.p2.panic += (danger - this.p2.panic) * Math.min(1, clampedDt * 8);
 
-    if (tiltAbs > 0.28 && this.corpse.inCoffin) {
+    if (tiltAbs > 0.34 && this.corpse.inCoffin) {
       this.emitSound('creak');
     }
 
@@ -271,8 +272,8 @@ export class DeadWeightEngine {
       this.emitCallout('LAID TO REST!', 'gold');
     }
 
-    // 7. Smooth camera tracking
-    const targetCamX = this.coffin.x - 360 + (this.p1.vx + this.p2.vx) * 0.18;
+    // 7. Smooth camera tracking (lead forward slightly so obstacles ahead are super readable!)
+    const targetCamX = this.coffin.x - 320 + (this.p1.vx + this.p2.vx) * 0.2;
     const targetCamY = this.coffin.y - 245;
     this.cameraX += (targetCamX - this.cameraX) * Math.min(1, clampedDt * 6.5);
     this.cameraY += (targetCamY - this.cameraY) * Math.min(1, clampedDt * 5.2);
@@ -280,39 +281,45 @@ export class DeadWeightEngine {
 
   private stepGroundPlayer(p: PallbearerState, inp: PlayerInput, dt: number): void {
     const crouchTarget = inp.crouch ? 1 : 0;
-    p.crouch += (crouchTarget - p.crouch) * Math.min(1, dt * 14);
+    p.crouch += (crouchTarget - p.crouch) * Math.min(1, dt * 16);
 
-    const waterFactor = p.inWater ? 0.68 : 1.0;
-    const crouchFactor = p.crouch > 0.35 ? 0.72 : 1.0;
+    const waterFactor = p.inWater ? 0.78 : 1.0;
+    const crouchFactor = p.crouch > 0.35 ? 0.82 : 1.0;
     const maxSpeed = this.stage.baseSpeed * waterFactor * crouchFactor;
 
     let targetVx = this.stage.autoGlideSpeed ?? 0;
     if (inp.right) {
-      targetVx = this.stage.usesSkis ? maxSpeed * 1.18 : maxSpeed;
+      targetVx = this.stage.usesSkis ? maxSpeed * 1.15 : maxSpeed;
       p.facing = 1;
     } else if (inp.left) {
-      targetVx = this.stage.usesSkis ? Math.max(-75, (this.stage.autoGlideSpeed ?? 0) - 140) : -maxSpeed * 0.85;
+      targetVx = this.stage.usesSkis ? Math.max(-60, (this.stage.autoGlideSpeed ?? 0) - 130) : -maxSpeed * 0.85;
       p.facing = -1;
     }
 
-    const accel = this.stage.usesSkis ? (p.grounded ? 4.5 : 2.2) : p.grounded ? 11.5 : 4.2;
+    const accel = this.stage.usesSkis ? (p.grounded ? 5.2 : 3.0) : p.grounded ? 13.0 : 5.5;
     p.vx += (targetVx - p.vx) * Math.min(1, dt * accel);
 
-    // Coyote time & jump
+    // Generous coyote time & jump input buffering so mobile taps always feel crisp!
     if (p.grounded) {
-      p.coyoteTimer = 0.11;
+      p.coyoteTimer = 0.18;
     } else {
       p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
     }
 
-    const jumpPressed = inp.jump && !p.jumpHeldPrev;
+    const jumpJustPressed = inp.jump && !p.jumpHeldPrev;
     p.jumpHeldPrev = inp.jump;
+    if (jumpJustPressed) {
+      p.jumpBufferTimer = 0.15;
+    } else {
+      p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+    }
 
-    if (jumpPressed && p.coyoteTimer > 0) {
-      const jumpPower = this.stage.usesSkis ? -470 : p.inWater ? -420 : -460;
+    if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+      const jumpPower = this.stage.usesSkis ? -515 : p.inWater ? -490 : -520;
       p.vy = jumpPower;
       p.grounded = false;
       p.coyoteTimer = 0;
+      p.jumpBufferTimer = 0;
       p.hatBounce = -10;
       this.emitSound('jump');
     }
@@ -322,13 +329,11 @@ export class DeadWeightEngine {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    // Prevent leaving far left
     if (p.x < 30) {
       p.x = 30;
       p.vx = Math.max(0, p.vx);
     }
 
-    // Stride & hat bounce
     if (p.grounded && Math.abs(p.vx) > 18) {
       p.stride += Math.abs(p.vx) * dt * 0.085;
       if (!this.stage.usesSkis) {
@@ -338,60 +343,87 @@ export class DeadWeightEngine {
     p.hatBounce += (0 - p.hatBounce) * Math.min(1, dt * 10);
   }
 
-  private resolveGroundContacts(p: PallbearerState): void {
+  private resolveGroundContacts(p: PallbearerState, partner: PallbearerState): void {
     const sample = sampleTerrainY(this.stage, p.x);
 
-    // Check water depth
     p.inWater = Boolean(this.stage.waterLevel && p.y > this.stage.waterLevel);
 
     if (sample) {
-      // Snap to terrain if falling onto it or already walking along it
-      const snapTol = p.grounded ? 26 : 16;
-      if (p.y >= sample.y - 4 && p.y <= sample.y + snapTol && p.vy >= -40) {
-        if (!p.grounded && p.vy > 180) {
-          p.hatBounce = Math.min(8, p.vy * 0.015);
+      // Forgiving ledge-step tolerance (especially if partner is already standing safely on top!)
+      const snapTol = p.grounded ? 30 : partner.grounded ? 26 : 18;
+      if (p.y >= sample.y - 4 && p.y <= sample.y + snapTol && p.vy >= -50) {
+        if (!p.grounded && p.vy > 200) {
+          p.hatBounce = Math.min(8, p.vy * 0.014);
         }
         p.y = sample.y;
-        // On ramps when skiing, impart slight upward launch!
-        if (this.stage.usesSkis && sample.kind === 'ramp' && p.vx > 90) {
-          p.vy = Math.min(p.vy, sample.slope * p.vx);
+        if (this.stage.usesSkis && sample.kind === 'ramp' && p.vx > 80) {
+          p.vy = Math.min(p.vy, sample.slope * p.vx - 40);
         } else {
           p.vy = 0;
         }
         p.grounded = true;
       } else if (p.y < sample.y - 6) {
         p.grounded = false;
+      } else if (p.y > sample.y + snapTol && p.y < sample.y + 52 && partner.grounded && partner.y <= sample.y + 10) {
+        // Co-op partner pull-up assist! Helps hoist a slightly late partner up onto the pit lip!
+        p.y += (sample.y - p.y) * 0.32;
+        p.vy = Math.min(p.vy, -80);
       }
     } else {
       p.grounded = false;
     }
 
-    // Check hazards: tombstones/spikes/pits
+    // Check ground obstacles: rocks (boulders!), tombstones, and spikes
     for (const h of this.stage.hazards) {
-      if (h.kind === 'tombstone' || h.kind === 'spikes') {
-        const hitX = p.x > h.x + 8 && p.x < h.x + h.w - 8;
-        const hitY = p.y > h.y - h.h + 16 && p.y < h.y + 20;
+      if (h.kind === 'rock') {
+        const rockTop = h.y - h.h;
+        const left = h.x + 4;
+        const right = h.x + h.w - 4;
+        if (p.x > left && p.x < right && p.y > rockTop) {
+          // If landing on top of the boulder -> can stand/hop off it cleanly!
+          if (p.y <= rockTop + 18 && p.vy >= -20) {
+            p.y = rockTop;
+            p.vy = 0;
+            p.grounded = true;
+          } else {
+            // Walked straight into the boulder -> gentle bump back & tiny hop cue!
+            const rockCenter = h.x + h.w * 0.5;
+            if (p.x < rockCenter) {
+              p.x = left;
+              p.vx = Math.min(0, p.vx);
+            } else {
+              p.x = right;
+              p.vx = Math.max(0, p.vx);
+            }
+            p.hatBounce = 5;
+          }
+        }
+      } else if (h.kind === 'tombstone' || h.kind === 'spikes') {
+        const hitX = p.x > h.x + 10 && p.x < h.x + h.w - 10;
+        const hitY = p.y > h.y - h.h + 18 && p.y < h.y + 22;
         if (hitX && hitY) {
-          // Trip upward & knock the coffin!
-          p.vy = -290;
-          p.vx *= 0.35;
+          // Bounce upward over the obstacle and wobble/pop the corpse gently (catchable!)
+          p.vy = -340;
+          p.vx *= 0.65;
           p.grounded = false;
-          this.popCorpseFromCoffin(p.vx * 0.4, -360);
+          if (this.corpse.inCoffin && this.corpse.popCooldown <= 0) {
+            this.popCorpseFromCoffin((this.p1.vx + this.p2.vx) * 0.5, -280);
+            this.emitCallout('OOPS! CATCH HIM!', 'gold');
+          }
         }
       }
     }
 
-    // Fell deep into a pit or manhole
+    // Fell deep into a pit or open grave
     if (p.y > 760) {
       this.triggerDrop('Pallbearer Fell Into a Grave!');
     }
   }
 
   private enforceCoffinLink(dt: number): void {
-    // Keep P2 in front of P1 and linked by rigid coffin span
     const dx = this.p2.x - this.p1.x;
     const minDist = COFFIN_LENGTH * 0.78;
-    const maxDist = COFFIN_LENGTH * 1.05;
+    const maxDist = COFFIN_LENGTH * 1.06;
 
     if (dx < minDist) {
       const corr = (minDist - dx) * 0.5;
@@ -409,43 +441,47 @@ export class DeadWeightEngine {
       this.p2.vx += (avgVx - this.p2.vx) * Math.min(1, dt * 14);
     }
 
-    // Gentle vertical tether so they can't separate vertically further than coffin length
+    // Vertical tether (also acts as a gentle rescue rope if one player slips into a pit!)
     const s1 = this.p1.y - this.shoulderHeight(this.p1);
     const s2 = this.p2.y - this.shoulderHeight(this.p2);
     const dy = s2 - s1;
-    const maxVert = COFFIN_LENGTH * 0.75;
+    const maxVert = COFFIN_LENGTH * 0.68;
     if (Math.abs(dy) > maxVert) {
-      const excess = (Math.abs(dy) - maxVert) * Math.sign(dy) * 0.45;
-      this.p1.y += excess;
-      this.p2.y -= excess;
+      const excess = (Math.abs(dy) - maxVert) * Math.sign(dy) * 0.5;
+      if (this.p1.grounded && !this.p2.grounded) {
+        this.p2.y -= excess * 1.4;
+        this.p2.vy = Math.min(this.p2.vy, 40);
+      } else if (this.p2.grounded && !this.p1.grounded) {
+        this.p1.y += excess * 1.4;
+        this.p1.vy = Math.min(this.p1.vy, 40);
+      } else {
+        this.p1.y += excess;
+        this.p2.y -= excess;
+      }
     }
   }
 
   private stepBoatStage(dt: number, in1: PlayerInput, in2: PlayerInput): void {
-    // Steamboat chugs forward automatically; players can adjust speed slightly and balance on deck!
     const bothRight = in1.right && in2.right;
     const bothLeft = in1.left && in2.left;
-    const targetBoatSpeed = bothRight ? 155 : bothLeft ? 58 : 112;
+    const targetBoatSpeed = bothRight ? 175 : bothLeft ? 68 : 126;
     this.boatVelX += (targetBoatSpeed - this.boatVelX) * Math.min(1, dt * 3.5);
     this.boatX += this.boatVelX * dt;
 
-    // Sample wave under rear and front of the boat hull
     const sternW = sampleWave(this.boatX - 95, this.t);
     const bowW = sampleWave(this.boatX + 95, this.t);
     const waveCenterY = (sternW.y + bowW.y) * 0.5;
-    const targetAngle = Math.atan2(bowW.y - sternW.y, 190) * 0.82;
+    const targetAngle = Math.atan2(bowW.y - sternW.y, 190) * 0.72;
 
-    // Smooth harbor transition near finish
-    const dockBlend = Math.max(0, Math.min(1, (this.boatX - 3020) / 220));
+    const dockBlend = Math.max(0, Math.min(1, (this.boatX - 6140) / 220));
     const finalY = waveCenterY * (1 - dockBlend) + 412 * dockBlend;
     const finalAngle = targetAngle * (1 - dockBlend);
 
     const prevBoatY = this.boatY;
-    this.boatY += (finalY - this.boatY) * Math.min(1, dt * 9);
-    this.boatAngle += (finalAngle - this.boatAngle) * Math.min(1, dt * 7);
+    this.boatY += (finalY - this.boatY) * Math.min(1, dt * 8);
+    this.boatAngle += (finalAngle - this.boatAngle) * Math.min(1, dt * 6.5);
     const boatVy = (this.boatY - prevBoatY) / Math.max(dt, 0.001);
 
-    // Update each player's crouch & jump relative to their deck spot
     const deckOffsets = [-COFFIN_LENGTH * 0.48, COFFIN_LENGTH * 0.48];
     const players = [this.p1, this.p2];
     const inputs = [in1, in2];
@@ -454,10 +490,9 @@ export class DeadWeightEngine {
       const p = players[i];
       const inp = inputs[i];
       const crouchTarget = inp.crouch ? 1 : 0;
-      p.crouch += (crouchTarget - p.crouch) * Math.min(1, dt * 14);
+      p.crouch += (crouchTarget - p.crouch) * Math.min(1, dt * 15);
 
-      // Slight horizontal deck sway with left/right
-      const deckShift = (inp.right ? 14 : 0) - (inp.left ? 14 : 0);
+      const deckShift = (inp.right ? 16 : 0) - (inp.left ? 16 : 0);
       const localX = deckOffsets[i] + deckShift;
       const deckWorldX = this.boatX + Math.cos(this.boatAngle) * localX;
       const deckWorldY = this.boatY - 22 + Math.sin(this.boatAngle) * localX;
@@ -467,17 +502,21 @@ export class DeadWeightEngine {
       p.facing = 1;
 
       if (p.grounded) {
-        p.coyoteTimer = 0.1;
+        p.coyoteTimer = 0.14;
       } else {
         p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
       }
 
       const jumpPressed = inp.jump && !p.jumpHeldPrev;
       p.jumpHeldPrev = inp.jump;
-      if (jumpPressed && p.coyoteTimer > 0) {
-        p.vy = -410 + Math.min(0, boatVy * 0.35);
+      if (jumpPressed) p.jumpBufferTimer = 0.14;
+      else p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+
+      if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+        p.vy = -440 + Math.min(0, boatVy * 0.35);
         p.grounded = false;
         p.coyoteTimer = 0;
+        p.jumpBufferTimer = 0;
         p.hatBounce = -9;
         this.emitSound('jump');
       }
@@ -496,14 +535,15 @@ export class DeadWeightEngine {
       p.hatBounce += (0 - p.hatBounce) * Math.min(1, dt * 10);
     }
 
-    // Check hanging buoy / beam hazards on the sea
+    // Swinging sea lanterns / booms (duck underneath!)
     for (const h of this.stage.hazards) {
       if (h.kind === 'buoy') {
-        const hitX = Math.abs(this.coffin.x - (h.x + h.w * 0.5)) < 60;
-        const hitY = Math.abs(this.coffin.y - (h.y + h.h * 0.5)) < 36;
+        const hitX = Math.abs(this.coffin.x - (h.x + h.w * 0.5)) < 56;
+        const coffinTop = this.coffin.y - 16;
+        const hitY = coffinTop < h.y + h.h && this.coffin.y + 8 > h.y;
         if (hitX && hitY && this.corpse.inCoffin && this.corpse.popCooldown <= 0) {
-          this.popCorpseFromCoffin(this.boatVelX * 0.85, -390);
-          this.emitCallout('WAVE JOLT! CATCH HIM!', 'gold');
+          this.popCorpseFromCoffin(this.boatVelX * 0.95, -310);
+          this.emitCallout('DUCK! CATCH HIM!', 'gold');
         }
       }
     }
@@ -511,16 +551,19 @@ export class DeadWeightEngine {
 
   private checkOverheadHazards(): void {
     for (const h of this.stage.hazards) {
-      if (h.kind !== 'stalactite' && h.kind !== 'low_arch') continue;
-      const coffinLeft = this.coffin.x - 56;
-      const coffinRight = this.coffin.x + 56;
-      const coffinTop = this.coffin.y - 30;
-      const overlapsX = coffinRight > h.x && coffinLeft < h.x + h.w;
-      const overlapsY = coffinTop < h.y + h.h && this.coffin.y > h.y;
+      if (h.kind !== 'stalactite' && h.kind !== 'low_arch' && h.kind !== 'branch') continue;
+      const coffinLeft = this.coffin.x - 52;
+      const coffinRight = this.coffin.x + 52;
+      // Coffin top rim: standing = groundY - 90, full crouch = groundY - 58
+      const coffinTop = this.coffin.y - 16;
+      const overlapsX = coffinRight > h.x + 6 && coffinLeft < h.x + h.w - 6;
+      const overlapsY = coffinTop < h.y + h.h && this.coffin.y + 12 > h.y;
       if (overlapsX && overlapsY) {
         if (this.corpse.inCoffin && this.corpse.popCooldown <= 0) {
-          this.popCorpseFromCoffin((this.p1.vx + this.p2.vx) * 0.25 - 60, -240);
-          this.emitCallout('DUCK! LOW CEILING!', 'red');
+          // Gentle comedic bonk! Pops Lord Pendelton straight up so they can catch him or nudges back
+          const avgVx = (this.p1.vx + this.p2.vx) * 0.5;
+          this.popCorpseFromCoffin(avgVx * 0.55 - 35, -240);
+          this.emitCallout('DUCK ▼ LOW OVERHANG!', 'red');
         }
       }
     }
@@ -564,15 +607,15 @@ export class DeadWeightEngine {
     this.coffin.stress += (stressTarget - this.coffin.stress) * Math.min(1, dt * 10);
 
     const lidTarget = this.corpse.inCoffin
-      ? Math.min(0.65, Math.abs(this.corpse.slidePos) * 0.65 + this.coffin.stress * 0.35)
+      ? Math.min(0.6, Math.abs(this.corpse.slidePos) * 0.55 + this.coffin.stress * 0.3)
       : 0.95;
     this.coffin.lidOpen += (lidTarget - this.coffin.lidOpen) * Math.min(1, dt * 8);
   }
 
   private popCorpseFromCoffin(vx: number, vy: number): void {
     this.corpse.inCoffin = false;
-    this.corpse.airGrace = 0.28;
-    this.corpse.popCooldown = 0.65;
+    this.corpse.airGrace = 0.24;
+    this.corpse.popCooldown = 0.85;
     const cos = Math.cos(this.coffin.angle);
     const sin = Math.sin(this.coffin.angle);
     const offset = this.corpse.slidePos * (COFFIN_LENGTH * 0.34);
@@ -581,7 +624,7 @@ export class DeadWeightEngine {
     this.corpse.vx = vx;
     this.corpse.vy = vy;
     this.corpse.angle = this.coffin.angle;
-    this.corpse.angVel = (Math.random() - 0.5) * 6 + this.coffin.angularVel * 1.4;
+    this.corpse.angVel = (Math.random() - 0.5) * 4.5 + this.coffin.angularVel * 1.1;
     this.syncRagdollToFreeCorpse(true);
     this.emitSound('pop');
   }
@@ -593,40 +636,46 @@ export class DeadWeightEngine {
       const sinA = Math.sin(this.coffin.angle);
       const absA = Math.abs(this.coffin.angle);
 
-      // Deadzone & cradle friction so small bumps feel great, noticeable tilts slide visibly!
-      const deadzone = 0.11;
+      // Generous deadzone (~9.5°) so normal hills & minor timing differences feel great,
+      // while sustained tilts still slide Lord Pendelton visibly!
+      const deadzone = 0.165;
       const effectiveSin =
         absA > deadzone ? Math.sign(sinA) * (Math.abs(sinA) - Math.sin(deadzone)) : 0;
 
-      // Slide physics along the casket bed
-      const slideAccel = effectiveSin * 10.5 - this.corpse.slidePos * 0.35;
+      // Gentle self-centering cradle when nearly flat
+      const cradleForce = absA < deadzone ? -this.corpse.slidePos * 2.2 : -this.corpse.slidePos * 0.45;
+      const slideAccel = effectiveSin * 7.2 + cradleForce;
       this.corpse.slideVel += slideAccel * dt;
-      // Friction damping
-      const damping = absA < 0.18 ? 3.4 : 1.35;
+
+      const damping = absA < 0.25 ? 4.4 : 2.1;
       this.corpse.slideVel *= Math.max(0, 1 - damping * dt);
       this.corpse.slidePos += this.corpse.slideVel * dt;
 
-      // Vertical jolt check (e.g., giant wave drop or hard uneven landing!)
+      // Soft wooden rim resistance near ends (gives fair warning time before spilling out!)
+      if (Math.abs(this.corpse.slidePos) > 0.88 && absA < 0.32) {
+        this.corpse.slideVel *= 0.72;
+      }
+
+      // Only genuinely huge jolts pop him out (prevents accidental drops on normal landings)
       const vertAccel = (this.coffin.vy - this.coffin.prevVy) / Math.max(dt, 0.001);
-      if (vertAccel > 5400 && this.corpse.popCooldown <= 0) {
+      if (vertAccel > 9200 && this.corpse.popCooldown <= 0) {
         const avgVx = (this.p1.vx + this.p2.vx) * 0.5;
-        this.popCorpseFromCoffin(avgVx * 0.92, -330);
+        this.popCorpseFromCoffin(avgVx * 0.96, -300);
         this.emitCallout('WHOA! CATCH HIM!', 'gold');
         return;
       }
 
-      // Slid right out of either end of the coffin!
-      if (Math.abs(this.corpse.slidePos) > 1.02) {
+      // Spilled all the way past the rim!
+      if (Math.abs(this.corpse.slidePos) > 1.12) {
         const dir = Math.sign(this.corpse.slidePos);
         const avgVx = (this.p1.vx + this.p2.vx) * 0.5;
         this.popCorpseFromCoffin(
-          avgVx * 0.6 + dir * Math.cos(this.coffin.angle) * 165,
-          -145 + dir * Math.sin(this.coffin.angle) * 140
+          avgVx * 0.72 + dir * Math.cos(this.coffin.angle) * 125,
+          -170 + dir * Math.sin(this.coffin.angle) * 110
         );
         return;
       }
 
-      // Keep world coords synced for smooth visual transition
       const cos = Math.cos(this.coffin.angle);
       const sin = Math.sin(this.coffin.angle);
       const offset = this.corpse.slidePos * (COFFIN_LENGTH * 0.34);
@@ -641,13 +690,13 @@ export class DeadWeightEngine {
 
   private updateFreeCorpse(dt: number, alreadyDropped: boolean): void {
     this.corpse.airGrace = Math.max(0, this.corpse.airGrace - dt);
-    this.corpse.vy += this.stage.gravity * 0.84 * dt;
+    // Slightly floatier airborne corpse gravity makes mid-air catches super fun & pullable!
+    this.corpse.vy += this.stage.gravity * 0.72 * dt;
     this.corpse.x += this.corpse.vx * dt;
     this.corpse.y += this.corpse.vy * dt;
     this.corpse.angle += this.corpse.angVel * dt;
     this.corpse.angVel *= Math.max(0, 1 - 1.2 * dt);
 
-    // Ground bounce when dropped
     let groundY: number | null = null;
     if (this.stage.isBoat) {
       groundY = sampleWave(this.corpse.x, this.t).y + 12;
@@ -669,8 +718,8 @@ export class DeadWeightEngine {
 
     if (alreadyDropped) return;
 
-    // Mid-air catch check! If falling back into the coffin bed while reasonably level
-    if (this.corpse.airGrace <= 0 && this.corpse.vy > -40) {
+    // Generous mid-air catch window!
+    if (this.corpse.airGrace <= 0 && this.corpse.vy > -60) {
       const dx = this.corpse.x - this.coffin.x;
       const dy = this.corpse.y - this.coffin.y;
       const cos = Math.cos(-this.coffin.angle);
@@ -679,22 +728,21 @@ export class DeadWeightEngine {
       const localY = dx * sin + dy * cos;
 
       if (
-        Math.abs(localX) < COFFIN_LENGTH * 0.46 &&
-        localY > -36 &&
-        localY < 22 &&
-        Math.abs(this.coffin.angle) < 0.62
+        Math.abs(localX) < COFFIN_LENGTH * 0.62 &&
+        localY > -52 &&
+        localY < 34 &&
+        Math.abs(this.coffin.angle) < 0.82
       ) {
         this.corpse.inCoffin = true;
-        this.corpse.slidePos = Math.max(-0.6, Math.min(0.6, localX / (COFFIN_LENGTH * 0.34)));
+        this.corpse.slidePos = Math.max(-0.5, Math.min(0.5, localX / (COFFIN_LENGTH * 0.36)));
         this.corpse.slideVel = 0;
-        this.corpse.popCooldown = 0.5;
+        this.corpse.popCooldown = 0.65;
         this.catches += 1;
         this.emitSound('catch');
         this.emitCallout('MIRACULOUS CATCH!', 'gold');
       }
     }
 
-    // Fell off screen or below water
     if (this.corpse.y > 720) {
       this.triggerDrop();
     }
@@ -704,7 +752,7 @@ export class DeadWeightEngine {
     if (this.status !== 'playing') return;
     this.status = 'dropped';
     this.drops += 1;
-    this.dropTimer = 1.45;
+    this.dropTimer = 1.2;
     this.dropReason = customReason || DROP_EPITAPHS[(this.drops - 1) % DROP_EPITAPHS.length];
     this.emitSound('drop');
     this.emitCallout(this.dropReason.toUpperCase(), 'red');
@@ -717,14 +765,25 @@ export class DeadWeightEngine {
     const ny = -cos;
     const wobble = Math.sin(this.t * 5.2) * 2.5 + this.corpse.slideVel * 6;
 
-    // 0:head (rear-ish), 1:chest, 2:pelvis, 3:feet (front-ish), 4:armA, 5:armB
     const targets: RagdollNodeSnapshot[] = [
-      { x: this.corpse.x - cos * 34 + nx * (18 + Math.abs(this.corpse.slidePos) * 8), y: this.corpse.y - sin * 34 + ny * (18 + Math.abs(this.corpse.slidePos) * 8) },
+      {
+        x: this.corpse.x - cos * 34 + nx * (18 + Math.abs(this.corpse.slidePos) * 8),
+        y: this.corpse.y - sin * 34 + ny * (18 + Math.abs(this.corpse.slidePos) * 8)
+      },
       { x: this.corpse.x - cos * 12 + nx * 10, y: this.corpse.y - sin * 12 + ny * 10 },
       { x: this.corpse.x + cos * 12 + nx * 8, y: this.corpse.y + sin * 12 + ny * 8 },
-      { x: this.corpse.x + cos * 38 + nx * (14 + wobble * 0.4), y: this.corpse.y + sin * 38 + ny * (14 + wobble * 0.4) },
-      { x: this.corpse.x - cos * 4 + nx * (19 + wobble * 0.5), y: this.corpse.y - sin * 4 + ny * (19 + wobble * 0.5) },
-      { x: this.corpse.x + cos * 22 + nx * (16 - wobble * 0.4), y: this.corpse.y + sin * 22 + ny * (16 - wobble * 0.4) }
+      {
+        x: this.corpse.x + cos * 38 + nx * (14 + wobble * 0.4),
+        y: this.corpse.y + sin * 38 + ny * (14 + wobble * 0.4)
+      },
+      {
+        x: this.corpse.x - cos * 4 + nx * (19 + wobble * 0.5),
+        y: this.corpse.y - sin * 4 + ny * (19 + wobble * 0.5)
+      },
+      {
+        x: this.corpse.x + cos * 22 + nx * (16 - wobble * 0.4),
+        y: this.corpse.y + sin * 22 + ny * (16 - wobble * 0.4)
+      }
     ];
 
     if (snap || this.corpse.nodes.length !== 6) {
@@ -751,8 +810,14 @@ export class DeadWeightEngine {
       { x: this.corpse.x - cos * 10, y: this.corpse.y - sin * 10 },
       { x: this.corpse.x + cos * 12, y: this.corpse.y + sin * 12 },
       { x: this.corpse.x + cos * 38 + sin * flail, y: this.corpse.y + sin * 38 - cos * flail },
-      { x: this.corpse.x - cos * 8 - sin * (18 + flail), y: this.corpse.y - sin * 8 + cos * (18 + flail) },
-      { x: this.corpse.x + cos * 16 + sin * (18 - flail), y: this.corpse.y + sin * 16 - cos * (18 - flail) }
+      {
+        x: this.corpse.x - cos * 8 - sin * (18 + flail),
+        y: this.corpse.y - sin * 8 + cos * (18 + flail)
+      },
+      {
+        x: this.corpse.x + cos * 16 + sin * (18 - flail),
+        y: this.corpse.y + sin * 16 - cos * (18 - flail)
+      }
     ];
 
     if (snap || this.corpse.nodes.length !== 6) {

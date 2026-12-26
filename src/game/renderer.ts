@@ -518,23 +518,65 @@ function drawHazards(
     if (h.x + h.w < camX - 150 || h.x > camX + viewW + 150) continue;
 
     if (h.kind === 'manhole' || h.kind === 'pit') {
-      // Dark chasm with wrought-iron rim
-      ctx.fillStyle = '#0e1011';
-      ctx.fillRect(h.x, h.y - 50, h.w, h.h + 180);
-      ctx.strokeStyle = '#6c685e';
-      ctx.lineWidth = 3;
+      // Dark chasm flush with the ground edge + weathered brick lips
+      ctx.fillStyle = '#0d1012';
+      ctx.fillRect(h.x, h.y, h.w, h.h + 180);
+      ctx.strokeStyle = '#756f64';
+      ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(h.x, h.y - 46);
-      ctx.lineTo(h.x, h.y + 80);
-      ctx.moveTo(h.x + h.w, h.y - 46);
-      ctx.lineTo(h.x + h.w, h.y + 80);
+      ctx.moveTo(h.x, h.y);
+      ctx.lineTo(h.x, h.y + 95);
+      ctx.moveTo(h.x + h.w, h.y);
+      ctx.lineTo(h.x + h.w, h.y + 95);
+      ctx.stroke();
+      // Subtle warning chevron posts on pit lip
+      ctx.fillStyle = '#8b4132';
+      ctx.fillRect(h.x - 6, h.y - 14, 6, 14);
+      ctx.fillRect(h.x + h.w, h.y - 14, 6, 14);
+    } else if (h.kind === 'rock') {
+      // Chunky hand-inked boulder to jump over!
+      const isSnow = stage.biome === 'snow';
+      const isCrypt = stage.biome === 'crypt';
+      const baseFill = isSnow ? '#6e7c82' : isCrypt ? '#485258' : '#5e5b53';
+      const hiFill = isSnow ? '#e4ece9' : isCrypt ? '#647278' : '#7a756b';
+
+      ctx.fillStyle = baseFill;
+      ctx.strokeStyle = '#11100f';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(h.x + 2, h.y + 2);
+      ctx.lineTo(h.x + 7, h.y - h.h * 0.72);
+      ctx.lineTo(h.x + h.w * 0.34, h.y - h.h);
+      ctx.lineTo(h.x + h.w * 0.72, h.y - h.h * 0.92);
+      ctx.lineTo(h.x + h.w - 4, h.y - h.h * 0.45);
+      ctx.lineTo(h.x + h.w - 1, h.y + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top facet / snow cap / moss highlight
+      ctx.fillStyle = hiFill;
+      ctx.beginPath();
+      ctx.moveTo(h.x + 9, h.y - h.h * 0.68);
+      ctx.lineTo(h.x + h.w * 0.34, h.y - h.h + 2);
+      ctx.lineTo(h.x + h.w * 0.7, h.y - h.h * 0.9 + 2);
+      ctx.lineTo(h.x + h.w * 0.56, h.y - h.h * 0.55);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crack detail
+      ctx.strokeStyle = 'rgba(15, 14, 12, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(h.x + h.w * 0.45, h.y - h.h * 0.75);
+      ctx.lineTo(h.x + h.w * 0.55, h.y - h.h * 0.35);
       ctx.stroke();
     } else if (h.kind === 'spikes') {
       // Ornate gothic wrought-iron fence spikes in pit
       ctx.fillStyle = '#0d1012';
-      ctx.fillRect(h.x, h.y - 16, h.w, 160);
+      ctx.fillRect(h.x, h.y - 12, h.w, 160);
       ctx.strokeStyle = '#181a1c';
-      ctx.fillStyle = '#3a3f42';
+      ctx.fillStyle = '#474e52';
       ctx.lineWidth = 2;
       const count = Math.max(4, Math.floor(h.w / 16));
       const step = h.w / count;
@@ -557,7 +599,6 @@ function drawHazards(
       ctx.roundRect(h.x, h.y - h.h, h.w, h.h + 18, [26, 26, 2, 2]);
       ctx.fill();
       ctx.stroke();
-      // Carved cross
       ctx.strokeStyle = '#383b36';
       ctx.lineWidth = 3;
       const cx = h.x + h.w * 0.5;
@@ -568,33 +609,65 @@ function drawHazards(
       ctx.moveTo(cx - 10, cy - 4);
       ctx.lineTo(cx + 10, cy - 4);
       ctx.stroke();
+    } else if (h.kind === 'branch') {
+      // Low gnarled overhanging gothic tree limb (crouch together underneath!)
+      const isSnow = stage.biome === 'snow';
+      // Support trunk on the back/left edge
+      ctx.fillStyle = '#2d231d';
+      ctx.strokeStyle = '#0f0d0c';
+      ctx.lineWidth = 2.4;
+      ctx.fillRect(h.x - 10, h.y - 180, 18, 220);
+      ctx.strokeRect(h.x - 10, h.y - 180, 18, 220);
+
+      // Thick crooked horizontal limb
+      ctx.fillStyle = '#3a2b22';
+      ctx.beginPath();
+      ctx.moveTo(h.x - 6, h.y - 6);
+      ctx.lineTo(h.x + h.w + 8, h.y + 4);
+      ctx.lineTo(h.x + h.w + 2, h.y + h.h);
+      ctx.lineTo(h.x - 6, h.y + h.h - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      if (isSnow) {
+        ctx.fillStyle = '#e7efec';
+        ctx.beginPath();
+        ctx.roundRect(h.x, h.y - 6, h.w + 4, 10, 5);
+        ctx.fill();
+      }
+
+      // Clear gold DUCK ▼ badge
+      ctx.fillStyle = '#f2cb74';
+      ctx.font = 'bold 12px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('DUCK ▼', h.x + h.w * 0.5, h.y + h.h - 10);
     } else if (h.kind === 'stalactite' || h.kind === 'low_arch') {
-      // Hanging cavern rocks / wooden gate beam -> duck!
+      // Hanging cavern rocks / gothic stone arch -> duck!
       ctx.fillStyle = h.kind === 'stalactite' ? '#2c373d' : '#4a3425';
       ctx.strokeStyle = '#0f1214';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(h.x, h.y - 260);
       ctx.lineTo(h.x + h.w, h.y - 260);
-      ctx.lineTo(h.x + h.w, h.y + h.h - 10);
+      ctx.lineTo(h.x + h.w, h.y + h.h - 8);
       const spikes = 4;
       for (let i = spikes; i >= 0; i--) {
         const px = h.x + (h.w * i) / spikes;
-        const py = i % 2 === 0 ? h.y + h.h - 10 : h.y + h.h + 8;
+        const py = i % 2 === 0 ? h.y + h.h - 8 : h.y + h.h + 4;
         ctx.lineTo(px, py);
       }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Subtle caution sign painted on beam
-      ctx.fillStyle = '#e2be69';
-      ctx.font = 'bold 11px Georgia, serif';
+      ctx.fillStyle = '#f2cb74';
+      ctx.font = 'bold 12px Georgia, serif';
       ctx.textAlign = 'center';
-      ctx.fillText('DUCK ▼', h.x + h.w * 0.5, h.y + h.h - 14);
+      ctx.fillText('DUCK ▼', h.x + h.w * 0.5, h.y + h.h - 12);
     } else if (h.kind === 'buoy') {
-      // Swinging sea lantern / buoy boom over the water
-      const sway = Math.sin(t * 2.5 + h.x * 0.01) * 10;
+      // Swinging sea lantern / ship boom -> duck!
+      const sway = Math.sin(t * 2.2 + h.x * 0.01) * 9;
       ctx.strokeStyle = '#2c2520';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -612,8 +685,13 @@ function drawHazards(
 
       ctx.fillStyle = '#f2c15a';
       ctx.beginPath();
-      ctx.arc(h.x + h.w * 0.5 + sway, h.y + h.h * 0.5, 7, 0, Math.PI * 2);
+      ctx.arc(h.x + h.w * 0.5 + sway, h.y + h.h * 0.5, 6, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.fillStyle = '#f6df9d';
+      ctx.font = 'bold 10px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('DUCK ▼', h.x + h.w * 0.5 + sway, h.y - 6);
     }
   }
 }

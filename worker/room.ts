@@ -22,6 +22,8 @@ interface StoredMeta {
 
 interface WsAttachment {
   clientId: string;
+  slot: PlayerSlot;
+  isHost: boolean;
 }
 
 export class CoffinRoom extends DurableObject<Env> {
@@ -120,6 +122,10 @@ export class CoffinRoom extends DurableObject<Env> {
 
   private broadcast(msg: ServerMessage, excludeClientId?: string): void {
     const encoded = JSON.stringify(msg);
+    this.broadcastRaw(encoded, excludeClientId);
+  }
+
+  private broadcastRaw(encoded: string, excludeClientId?: string): void {
     for (const ws of this.ctx.getWebSockets()) {
       if (excludeClientId) {
         const att = ws.deserializeAttachment() as WsAttachment | null;
@@ -166,7 +172,6 @@ export class CoffinRoom extends DurableObject<Env> {
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       let meta = this.getMeta();
       if (!meta && code) {
-        // Auto-create if someone opens a room code directly
         this.ctx.storage.sql.exec(
           `INSERT INTO room_meta (id, room_code, stage_index, phase, created_at, emote_seq)
            VALUES (1, ?, 0, 'lobby', ?, 0)`,
@@ -190,6 +195,41 @@ export class CoffinRoom extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, rawMessage: string | ArrayBuffer): Promise<void> {
     if (typeof rawMessage !== 'string') return;
+
+    // =========================================================================
+    // ZERO-SQL, ZERO-JSON FAST PATH FOR REAL-TIME GAMEPLAY FRAMES!
+    // =========================================================================
+    const prefix = rawMessage.charCodeAt(0);
+    // 'P' -> Ping: "P:<ts>" => reply "Q:<ts>"
+    if (prefix === 80 && rawMessage.charCodeAt(1) === 58) {
+      try {
+        ws.send('Q' + rawMessage.slice(1));
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    // 'S' -> Compact State Snapshot from Host: "S:..." => forward verbatim to peer(s)
+    if (prefix === 83 && rawMessage.charCodeAt(1) === 58) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.isHost) {
+        this.broadcastRaw(rawMessage, att.clientId);
+      }
+      return;
+    }
+
+    // 'I' -> Compact Input Bitmask: "I:<mask>" => forward "I:<slot>:<mask>" to peer(s)
+    if (prefix === 73 && rawMessage.charCodeAt(1) === 58) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (att?.clientId) {
+        const mask = Number(rawMessage.slice(2)) & 15;
+        this.broadcastRaw(`I:${att.slot}:${mask}`, att.clientId);
+      }
+      return;
+    }
+
+    // Standard JSON control messages (lobby, join, start, swap, emotes)
     let msg: ClientMessage;
     try {
       msg = JSON.parse(rawMessage) as ClientMessage;
@@ -214,6 +254,17 @@ export class CoffinRoom extends DurableObject<Env> {
       return;
     }
 
+    // Fast path for legacy JSON input/state too
+    if (msg.type === 'input') {
+      this.broadcast({ type: 'peer_input', slot: att.slot, mask: msg.mask & 15 }, att.clientId);
+      return;
+    }
+    if (msg.type === 'state') {
+      if (!att.isHost) return;
+      this.broadcast({ type: 'state', snapshot: msg.snapshot }, att.clientId);
+      return;
+    }
+
     const participants = this.getParticipants();
     const sender = participants.find((p) => p.clientId === att.clientId);
     if (!sender) {
@@ -232,13 +283,25 @@ export class CoffinRoom extends DurableObject<Env> {
       }
       case 'swap_roles': {
         if (!sender.isHost) return;
+        const nextByClient = new Map<string, PlayerSlot>();
         for (const p of participants) {
           const nextSlot: PlayerSlot = p.slot === 'p1' ? 'p2' : 'p1';
+          nextByClient.set(p.clientId, nextSlot);
           this.ctx.storage.sql.exec(
             'UPDATE participants SET slot = ? WHERE client_id = ?',
             nextSlot,
             p.clientId
           );
+        }
+        // Keep WebSocket attachments in sync so fast-path input uses updated slot!
+        for (const sock of this.ctx.getWebSockets()) {
+          const sAtt = sock.deserializeAttachment() as WsAttachment | null;
+          if (sAtt && nextByClient.has(sAtt.clientId)) {
+            sock.serializeAttachment({
+              ...sAtt,
+              slot: nextByClient.get(sAtt.clientId)!
+            } satisfies WsAttachment);
+          }
         }
         const lobby = this.buildLobbyState();
         if (lobby) this.broadcast({ type: 'lobby', lobby });
@@ -269,17 +332,6 @@ export class CoffinRoom extends DurableObject<Env> {
         this.broadcast({ type: 'restarted_stage' });
         break;
       }
-      case 'input': {
-        // Relay player input bitmask to peer(s)
-        this.broadcast({ type: 'peer_input', slot: sender.slot, mask: msg.mask & 15 }, sender.clientId);
-        break;
-      }
-      case 'state': {
-        // Only host streams authoritative physics snapshots
-        if (!sender.isHost) return;
-        this.broadcast({ type: 'state', snapshot: msg.snapshot }, sender.clientId);
-        break;
-      }
       case 'emote': {
         const cleanText = String(msg.text || '').trim().slice(0, 20);
         if (!cleanText) return;
@@ -301,7 +353,6 @@ export class CoffinRoom extends DurableObject<Env> {
     const name = (String(rawName || '').trim() || 'Pallbearer').slice(0, 18);
     const now = Date.now();
 
-    // Close any stale socket for the same clientId
     for (const sock of this.ctx.getWebSockets()) {
       if (sock === ws) continue;
       const att = sock.deserializeAttachment() as WsAttachment | null;
@@ -324,7 +375,11 @@ export class CoffinRoom extends DurableObject<Env> {
         now,
         clientId
       );
-      ws.serializeAttachment({ clientId } satisfies WsAttachment);
+      ws.serializeAttachment({
+        clientId,
+        slot: mine.slot,
+        isHost: mine.isHost
+      } satisfies WsAttachment);
       const lobby = this.buildLobbyState();
       if (lobby) {
         this.sendTo(ws, {
@@ -339,7 +394,6 @@ export class CoffinRoom extends DurableObject<Env> {
       return;
     }
 
-    // If 2 participants already exist, check if one is disconnected & replaceable
     const connectedIds = this.getConnectedClientIds();
     if (existing.length >= 2) {
       const disconnectedNonHost = existing.find((p) => !connectedIds.has(p.clientId) && !p.isHost);
@@ -356,7 +410,6 @@ export class CoffinRoom extends DurableObject<Env> {
         }
         return;
       }
-      // Replace disconnected slot
       this.ctx.storage.sql.exec('DELETE FROM participants WHERE client_id = ?', disconnectedAny.clientId);
       this.ctx.storage.sql.exec(
         'INSERT INTO participants (client_id, name, slot, is_host, last_seen) VALUES (?, ?, ?, ?, ?)',
@@ -366,7 +419,11 @@ export class CoffinRoom extends DurableObject<Env> {
         disconnectedAny.isHost ? 1 : 0,
         now
       );
-      ws.serializeAttachment({ clientId } satisfies WsAttachment);
+      ws.serializeAttachment({
+        clientId,
+        slot: disconnectedAny.slot,
+        isHost: disconnectedAny.isHost
+      } satisfies WsAttachment);
       const lobby = this.buildLobbyState();
       if (lobby) {
         this.sendTo(ws, {
@@ -394,7 +451,11 @@ export class CoffinRoom extends DurableObject<Env> {
       now
     );
 
-    ws.serializeAttachment({ clientId } satisfies WsAttachment);
+    ws.serializeAttachment({
+      clientId,
+      slot,
+      isHost
+    } satisfies WsAttachment);
     const lobby = this.buildLobbyState();
     if (lobby) {
       this.sendTo(ws, {
