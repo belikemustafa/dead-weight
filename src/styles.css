@@ -78,6 +78,16 @@ body,
   border-radius: 18px;
   padding: 24px 26px;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 240, 200, 0.12);
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity 0.22s ease-out, translate 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@starting-style {
+  .gothic-card {
+    opacity: 0;
+    translate: 0 10px;
+  }
 }
 
 .crest-kicker {
@@ -96,6 +106,7 @@ body,
   margin: 0;
   color: var(--parchment);
   text-shadow: 0 3px 16px rgba(0, 0, 0, 0.65);
+  text-wrap: balance;
 }
 
 .subtitle-prose {
@@ -104,6 +115,7 @@ body,
   line-height: 1.45;
   color: var(--parchment-muted);
   margin: 8px 0 16px;
+  text-wrap: pretty;
 }
 
 /* Stage Selector */
@@ -558,10 +570,13 @@ body,
 }
 
 .progress-fill {
+  width: 100%;
   height: 100%;
   background: linear-gradient(90deg, var(--crimson-bright), var(--gold-bright));
   border-radius: 99px;
-  transition: width 0.1s linear;
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 0.1s linear;
 }
 
 /* Spirit Level */
@@ -603,6 +618,7 @@ body,
   height: 6px;
   border-radius: 99px;
   background: var(--gold-bright);
+  will-change: transform;
   transition: transform 0.06s linear;
 }
 
@@ -651,7 +667,13 @@ body,
   z-index: 25;
   pointer-events: none;
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
-  animation: calloutPop 0.22s ease-out;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .callout-banner {
+    animation: calloutPop 0.22s ease-out;
+  }
 }
 
 .callout-banner--gold {
@@ -696,6 +718,7 @@ body,
   justify-content: space-between;
   gap: 10px;
   pointer-events: none;
+  contain: layout style;
   z-index: 22;
 }
 
@@ -720,12 +743,12 @@ body,
 }
 
 .pad-badge--crimson {
-  background: rgba(159, 45, 47, 0.84);
+  background: rgba(159, 45, 47, 0.88);
   color: #ffe8e6;
 }
 
 .pad-badge--gold {
-  background: rgba(182, 132, 48, 0.88);
+  background: rgba(182, 132, 48, 0.9);
   color: #fff6dc;
 }
 
@@ -743,8 +766,7 @@ body,
 .touch-btn {
   border-radius: 18px;
   border: 2px solid rgba(255, 245, 220, 0.32);
-  background: rgba(18, 24, 28, 0.68);
-  backdrop-filter: blur(5px);
+  background: rgba(18, 24, 28, 0.82);
   color: var(--parchment);
   display: flex;
   flex-direction: column;
@@ -753,8 +775,8 @@ body,
   gap: 3px;
   cursor: pointer;
   touch-action: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
-  transition: transform 0.05s ease, background 0.08s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  transition: transform 0.05s ease-out, background-color 0.06s ease-out, border-color 0.06s ease-out;
 }
 
 /* Same-Phone Landscape 2P: Large 2x2 ergonomic pads */
@@ -771,17 +793,26 @@ body,
 
 .touch-btn--crimson {
   border-color: rgba(226, 94, 90, 0.78);
-  background: rgba(84, 24, 26, 0.68);
+  background: rgba(84, 24, 26, 0.8);
 }
 
 .touch-btn--gold {
   border-color: rgba(235, 190, 92, 0.82);
-  background: rgba(82, 58, 20, 0.68);
+  background: rgba(82, 58, 20, 0.8);
 }
 
 .touch-btn.is-pressed {
-  transform: scale(0.93);
-  filter: brightness(1.42);
+  transform: scale(0.94);
+}
+
+.touch-btn--crimson.is-pressed {
+  background: rgba(154, 42, 46, 0.94);
+  border-color: #ff9c97;
+}
+
+.touch-btn--gold.is-pressed {
+  background: rgba(156, 112, 34, 0.94);
+  border-color: #ffe299;
 }
 
 .touch-btn-glyph {
@@ -807,11 +838,12 @@ body,
   padding: 8px 13px;
   border-radius: 99px;
   border: 1.5px solid rgba(213, 169, 83, 0.52);
-  background: rgba(18, 24, 28, 0.78);
+  background: rgba(18, 24, 28, 0.84);
   color: var(--parchment);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  transition: transform 0.06s ease-out, background-color 0.08s ease-out;
 }
 
 .emote-pill:active {
@@ -891,6 +923,49 @@ body,
   font-family: 'Cinzel', Georgia, serif;
   font-size: 18px;
   font-weight: 700;
+}
+
+/* =========================================================================
+   ACCESSIBILITY: COARSE POINTERS & REDUCED MOTION
+   ========================================================================= */
+@media (pointer: coarse) {
+  .hud-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gothic-card {
+    translate: none;
+    transition: opacity 0.12s ease-out;
+  }
+
+  @starting-style {
+    .gothic-card {
+      opacity: 0;
+      translate: none;
+    }
+  }
+
+  .btn-primary,
+  .stage-chip,
+  .touch-btn,
+  .emote-pill {
+    transition: background-color 0.08s ease-out, border-color 0.08s ease-out;
+  }
+
+  .btn-primary:hover:not(:disabled),
+  .btn-primary:active:not(:disabled),
+  .touch-btn.is-pressed,
+  .emote-pill:active {
+    transform: none;
+  }
+
+  .progress-fill,
+  .level-bubble {
+    transition: none;
+  }
 }
 
 /* =========================================================================

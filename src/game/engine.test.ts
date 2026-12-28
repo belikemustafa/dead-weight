@@ -4,6 +4,8 @@ import {
   encodeInput,
   generateRoomCode,
   packSnapshot,
+  parseInputMaskString,
+  parseStageIndex,
   parseValidRoomCode,
   unpackSnapshot
 } from '../../shared/protocol';
@@ -16,6 +18,24 @@ describe('protocol utilities', () => {
     const mask = encodeInput(sample);
     expect(decodeInput(mask)).toEqual(sample);
     expect(decodeInput(0)).toEqual({ left: false, right: false, jump: false, crouch: false });
+    expect(decodeInput(Number.NaN)).toEqual({ left: false, right: false, jump: false, crouch: false });
+  });
+
+  it('validates stage indices and input masks strictly without NaN coercion', () => {
+    expect(parseStageIndex(0)).toBe(0);
+    expect(parseStageIndex(3)).toBe(3);
+    expect(parseStageIndex(-1)).toBeNull();
+    expect(parseStageIndex(4)).toBeNull();
+    expect(parseStageIndex(Number.NaN)).toBeNull();
+    expect(parseStageIndex(1.5)).toBeNull();
+    expect(parseStageIndex('0')).toBeNull();
+
+    expect(parseInputMaskString('0')).toBe(0);
+    expect(parseInputMaskString('15')).toBe(15);
+    expect(parseInputMaskString('16')).toBeNull();
+    expect(parseInputMaskString('-1')).toBeNull();
+    expect(parseInputMaskString('NaN')).toBeNull();
+    expect(parseInputMaskString('01')).toBeNull();
   });
 
   it('generates and validates 4-character room codes', () => {
@@ -29,7 +49,7 @@ describe('protocol utilities', () => {
     expect(parseValidRoomCode('AB')).toBeNull();
   });
 
-  it('packs and unpacks compact snapshots under 320 bytes', () => {
+  it('packs and unpacks compact snapshots under 320 bytes and rejects poisoned frames', () => {
     const engine = new DeadWeightEngine(0);
     engine.step(1 / 60, { left: false, right: true, jump: false, crouch: false }, { left: false, right: true, jump: false, crouch: false });
     const snap = engine.toSnapshot();
@@ -42,6 +62,12 @@ describe('protocol utilities', () => {
     expect(decoded?.stageIndex).toBe(0);
     expect(decoded?.corpse.nodes).toHaveLength(6);
     expect(Math.abs((decoded?.coffin.x ?? 0) - snap.coffin.x)).toBeLessThan(0.2);
+
+    // Reject NaN / Infinity / oversized / invalid stageIndex / unknown sound cue
+    expect(unpackSnapshot(wire.replace(',', ',NaN,'))).toBeNull();
+    expect(unpackSnapshot('S:' + '0,'.repeat(50) + 'Infinity|||')).toBeNull();
+    expect(unpackSnapshot('S:' + '0,'.repeat(1) + '99,' + '0,'.repeat(48) + '0|||')).toBeNull();
+    expect(unpackSnapshot('S:' + 'x'.repeat(700))).toBeNull();
   });
 });
 

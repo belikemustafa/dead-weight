@@ -9,7 +9,7 @@ import {
 } from '../../shared/protocol';
 
 export interface RoomClientHandlers {
-  onWelcome: (info: { clientId: string; slot: PlayerSlot; isHost: boolean; lobby: RoomLobbyState }) => void;
+  onWelcome: (info: { playerId: string; slot: PlayerSlot; isHost: boolean; lobby: RoomLobbyState }) => void;
   onLobby: (lobby: RoomLobbyState) => void;
   onGameStarted: (stageIndex: number) => void;
   onReturnedLobby: () => void;
@@ -22,16 +22,22 @@ export interface RoomClientHandlers {
   onConnectionChange: (status: 'connecting' | 'open' | 'reconnecting' | 'closed') => void;
 }
 
-export function getOrCreateClientId(): string {
-  const key = 'dead_weight_client_id_v1';
+function generateSecureToken(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return 'dw_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function getOrCreateClientToken(): string {
+  const key = 'dead_weight_client_token_v2';
   try {
     const existing = sessionStorage.getItem(key);
-    if (existing) return existing;
-    const fresh = `dw_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+    if (existing && existing.length >= 16) return existing;
+    const fresh = generateSecureToken();
     sessionStorage.setItem(key, fresh);
     return fresh;
   } catch {
-    return `dw_${Math.random().toString(36).slice(2, 12)}`;
+    return generateSecureToken();
   }
 }
 
@@ -44,25 +50,32 @@ export async function createRoom(): Promise<string> {
   return data.roomCode;
 }
 
+export async function checkRoomExists(roomCode: string): Promise<boolean> {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomCode)}`, { cache: 'no-store' });
+  return res.ok;
+}
+
 export class RoomClient {
   private ws: WebSocket | null = null;
   private closedByUser = false;
+  private hasOpenedOnce = false;
   private reconnectTimer: number | null = null;
   private pingTimer: number | null = null;
   private roomCode: string;
-  private clientId: string;
+  private clientToken: string;
   private name: string;
   private handlers: RoomClientHandlers;
 
   constructor(roomCode: string, name: string, handlers: RoomClientHandlers) {
     this.roomCode = roomCode.trim().toUpperCase();
-    this.clientId = getOrCreateClientId();
+    this.clientToken = getOrCreateClientToken();
     this.name = name;
     this.handlers = handlers;
   }
 
   connect(): void {
     this.closedByUser = false;
+    this.hasOpenedOnce = false;
     this.openSocket(false);
   }
 
@@ -75,8 +88,9 @@ export class RoomClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      this.hasOpenedOnce = true;
       this.handlers.onConnectionChange('open');
-      this.send({ type: 'join', clientId: this.clientId, name: this.name });
+      this.send({ type: 'join', clientToken: this.clientToken, name: this.name });
       this.startPing();
     };
 
@@ -86,7 +100,6 @@ export class RoomClient {
       // Fast-path compact frames (zero JSON parse!)
       const first = raw.charCodeAt(0);
       if (first === 81 && raw.charCodeAt(1) === 58) {
-        // 'Q:<ts>' pong
         const sent = Number(raw.slice(2));
         if (Number.isFinite(sent)) {
           this.handlers.onLatency(Math.max(1, Math.round(performance.now() - sent)));
@@ -94,16 +107,17 @@ export class RoomClient {
         return;
       }
       if (first === 83 && raw.charCodeAt(1) === 58) {
-        // 'S:...' compact state snapshot
         const snap = unpackSnapshot(raw);
         if (snap) this.handlers.onState(snap);
         return;
       }
       if (first === 73 && raw.charCodeAt(1) === 58) {
-        // 'I:<slot>:<mask>' peer input
         const parts = raw.split(':');
-        if (parts.length === 3) {
-          this.handlers.onPeerInput(parts[1] as PlayerSlot, Number(parts[2]) & 15);
+        if (parts.length === 3 && (parts[1] === 'p1' || parts[1] === 'p2')) {
+          const mask = Number(parts[2]);
+          if (Number.isInteger(mask) && mask >= 0 && mask <= 15) {
+            this.handlers.onPeerInput(parts[1], mask);
+          }
         }
         return;
       }
@@ -118,7 +132,7 @@ export class RoomClient {
       switch (msg.type) {
         case 'welcome':
           this.handlers.onWelcome({
-            clientId: msg.clientId,
+            playerId: msg.playerId,
             slot: msg.slot,
             isHost: msg.isHost,
             lobby: msg.lobby
@@ -139,14 +153,8 @@ export class RoomClient {
         case 'peer_input':
           this.handlers.onPeerInput(msg.slot, msg.mask);
           break;
-        case 'state':
-          this.handlers.onState(msg.snapshot);
-          break;
         case 'emote':
           this.handlers.onEmote(msg.slot, msg.text, msg.id);
-          break;
-        case 'pong':
-          this.handlers.onLatency(Math.max(1, Math.round(performance.now() - msg.ts)));
           break;
         case 'error':
           this.handlers.onError(msg.message);
@@ -160,6 +168,12 @@ export class RoomClient {
         this.handlers.onConnectionChange('closed');
         return;
       }
+      // If initial handshake failed (e.g. 404 room not found), stop instead of spinning forever
+      if (!this.hasOpenedOnce) {
+        this.handlers.onConnectionChange('closed');
+        this.handlers.onError('Room not found or expired. Ask your friend for a fresh link.');
+        return;
+      }
       this.handlers.onConnectionChange('reconnecting');
       this.reconnectTimer = window.setTimeout(() => {
         if (!this.closedByUser) this.openSocket(true);
@@ -167,7 +181,7 @@ export class RoomClient {
     };
 
     ws.onerror = () => {
-      // onclose handles reconnect
+      // onclose handles reconnect / error
     };
   }
 
@@ -189,10 +203,9 @@ export class RoomClient {
     }
   }
 
-  /** Fast-path compact state streaming with backpressure guard (prevents mobile bufferbloat!). */
+  /** Fast-path compact state streaming with backpressure guard (prevents mobile bufferbloat). */
   sendSnapshot(snapshot: GameSnapshot): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    // Drop frame if socket buffer already has queued data -> prevents latency spiral!
     if (this.ws.bufferedAmount > 1536) return;
     this.ws.send(packSnapshot(snapshot));
   }

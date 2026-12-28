@@ -83,6 +83,13 @@ export function App() {
 
   // Mutable refs for 60fps game loop
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSizeRef = useRef({ width: 920, height: 520 });
+  const prefersReducedMotionRef = useRef(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+  const myPlayerIdRef = useRef<string | null>(null);
   const engineRef = useRef<DeadWeightEngine>(new DeadWeightEngine(0));
   const roomClientRef = useRef<RoomClient | null>(null);
 
@@ -125,16 +132,52 @@ export function App() {
 
   const currentStage = STAGES[stageIndex] || STAGES[0];
 
-  // Track viewport orientation
+  // Track viewport orientation, canvas dimensions (ResizeObserver -> zero RAF layout reads!), and reduced-motion preference
   useEffect(() => {
     const onResize = () => {
       setIsPortrait(window.innerHeight > window.innerWidth);
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+
+    const mql =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMotionChange = (ev: MediaQueryListEvent) => {
+      prefersReducedMotionRef.current = ev.matches;
+    };
+    if (mql) {
+      prefersReducedMotionRef.current = mql.matches;
+      mql.addEventListener('change', onMotionChange);
+    }
+
+    const canvas = canvasRef.current;
+    let ro: ResizeObserver | null = null;
+    if (canvas) {
+      const syncSize = () => {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          canvasSizeRef.current = { width: rect.width, height: rect.height };
+        }
+      };
+      syncSize();
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver((entries) => {
+          const box = entries[0]?.contentRect;
+          if (box && box.width > 0 && box.height > 0) {
+            canvasSizeRef.current = { width: box.width, height: box.height };
+          }
+        });
+        ro.observe(canvas);
+      }
+    }
+
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      mql?.removeEventListener('change', onMotionChange);
+      ro?.disconnect();
     };
   }, []);
 
@@ -173,7 +216,8 @@ export function App() {
 
     const chosenName = (customName ?? playerName).trim() || 'Pallbearer';
     const client = new RoomClient(valid, chosenName, {
-      onWelcome: ({ slot, isHost: hostFlag, lobby: initialLobby }) => {
+      onWelcome: ({ playerId, slot, isHost: hostFlag, lobby: initialLobby }) => {
+        myPlayerIdRef.current = playerId;
         setMySlot(slot);
         setIsHost(hostFlag);
         setLobby(initialLobby);
@@ -186,10 +230,9 @@ export function App() {
       onLobby: (updated) => {
         setLobby(updated);
         setStageIndex(updated.stageIndex);
-        const me = updated.players.find((p) => p.slot === mySlotRef.current || p.isHost === isHostRef.current);
-        // Re-sync slot from clientId stored in sessionStorage
-        const myId = sessionStorage.getItem('dead_weight_client_id_v1');
-        const exactMe = updated.players.find((p) => p.clientId === myId) || me;
+        const exactMe = myPlayerIdRef.current
+          ? updated.players.find((p) => p.playerId === myPlayerIdRef.current)
+          : undefined;
         if (exactMe) {
           setMySlot(exactMe.slot);
           setIsHost(exactMe.isHost);
@@ -425,19 +468,21 @@ export function App() {
       let snapToRender: GameSnapshot;
 
       if (screenRef.current !== 'playing') {
-        // Live Victorian attract-mode march behind the title/lobby!
+        // Live Victorian attract-mode march behind the title/lobby (paused under prefers-reduced-motion)
         if (engine.stage.index !== stageIndex) {
           engine.resetStage(stageIndex);
         }
-        const walkDemo: PlayerInput = {
-          left: false,
-          right: true,
-          jump: Math.sin(engine.t * 1.1) > 0.96,
-          crouch: false
-        };
-        engine.step(dt * 0.75, walkDemo, walkDemo);
-        if (engine.coffin.x > engine.stage.finishX - 350 || engine.status !== 'playing') {
-          engine.resetStage(stageIndex);
+        if (!prefersReducedMotionRef.current) {
+          const walkDemo: PlayerInput = {
+            left: false,
+            right: true,
+            jump: Math.sin(engine.t * 1.1) > 0.96,
+            crouch: false
+          };
+          engine.step(dt * 0.75, walkDemo, walkDemo);
+          if (engine.coffin.x > engine.stage.finishX - 350 || engine.status !== 'playing') {
+            engine.resetStage(stageIndex);
+          }
         }
         snapToRender = engine.toSnapshot();
       } else if (playModeRef.current === 'local') {
@@ -517,13 +562,13 @@ export function App() {
         }
       }
 
-      // Render canvas at crisp devicePixelRatio
+      // Render canvas at crisp devicePixelRatio (zero DOM layout reads per frame!)
       const canvas = canvasRef.current;
       if (canvas) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const rect = canvas.getBoundingClientRect();
-        const targetW = Math.max(1, Math.floor(rect.width * dpr));
-        const targetH = Math.max(1, Math.floor(rect.height * dpr));
+        const { width: cssW, height: cssH } = canvasSizeRef.current;
+        const targetW = Math.max(1, Math.floor(cssW * dpr));
+        const targetH = Math.max(1, Math.floor(cssH * dpr));
         if (canvas.width !== targetW || canvas.height !== targetH) {
           canvas.width = targetW;
           canvas.height = targetH;
@@ -531,7 +576,7 @@ export function App() {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderGame(ctx, rect.width, rect.height, snapToRender, {
+          renderGame(ctx, cssW, cssH, snapToRender, {
             highlightSlot: screenRef.current === 'playing' && playModeRef.current === 'online' ? mySlotRef.current : null,
             emotes: emotesRef.current,
             nowMs: Date.now()
@@ -874,6 +919,7 @@ export function App() {
               <button
                 type="button"
                 className="hud-btn"
+                aria-label={playMode === 'online' ? 'Back to room lobby' : 'Back to main menu'}
                 onClick={() => {
                   if (playMode === 'online' && isHost) {
                     roomClientRef.current?.send({ type: 'return_lobby' });
@@ -884,14 +930,14 @@ export function App() {
                   }
                 }}
               >
-                ✕
+                <span aria-hidden="true">✕</span>
               </button>
               <div className="hud-stage">
                 <span className="hud-stage-name">{currentStage.name}</span>
                 <div className="progress-track" aria-label="Procession progress">
                   <div
                     className="progress-fill"
-                    style={{ width: `${Math.round(hud.progress * 100)}%` }}
+                    style={{ transform: `scaleX(${hud.progress})` }}
                   />
                 </div>
               </div>
@@ -928,6 +974,7 @@ export function App() {
               <button
                 type="button"
                 className="hud-btn"
+                aria-label="Respawn at last lantern"
                 onClick={() => {
                   if (playMode === 'local' || isHost) {
                     engineRef.current.respawnAtCheckpoint(false);
@@ -935,15 +982,16 @@ export function App() {
                 }}
                 title="Respawn at last lantern (R)"
               >
-                ↺
+                <span aria-hidden="true">↺</span>
               </button>
               <button
                 type="button"
                 className="hud-btn"
+                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
                 onClick={handleToggleMute}
                 title={muted ? 'Unmute audio' : 'Mute audio'}
               >
-                {muted ? '🔇' : '🔊'}
+                <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
               </button>
             </div>
           </header>
